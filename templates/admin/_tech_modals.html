@@ -9,6 +9,7 @@
       <label><input type="radio" name="action" value="grant" checked> Grant plan</label>
       <label><input type="radio" name="action" value="extend"> Extend</label>
       <label><input type="radio" name="action" value="revoke"> Revoke</label>
+      <label><input type="radio" name="action" value="trial"> Trial</label>
     </div>
     <div data-for="grant"><div class="field"><label class="lbl">Plan</label>
       <select name="plan">{% for k, p in PLANS.items() %}<option value="{{ k }}">{{ p.label }} — {{ p.price|rwf }} RWF ({{ p.days }} days)</option>{% endfor %}</select></div></div>
@@ -21,6 +22,11 @@
         <div class="field"><label class="lbl">Reference / receipt no.</label><input type="text" name="reference" maxlength="60" placeholder="MoMo TNX, receipt…"></div></div>
       <div class="field"><label class="lbl">Note</label><input type="text" name="note" maxlength="200" placeholder="e.g. Paid cash at office"></div>
       <label class="inline-check"><input type="checkbox" name="record_payment" value="1" checked> Record this as revenue (untick for free / complimentary)</label>
+    </div>
+    <div data-for="trial">
+      <div class="banner info" style="margin-bottom:14px">{{ icon('sparkles','ic-md') }}<span>Gives a free trial starting now and lifts any trial block. Use it when someone had a genuine problem. It is recorded in the trial ledger and the audit log.</span></div>
+      <div class="field"><label class="lbl">Trial length (days)</label><input type="number" name="trial_days" min="1" max="365" value="{{ TRIAL_DAYS }}"></div>
+      <div class="field"><label class="lbl">Reason (kept in the audit log)</label><input type="text" name="trial_note" maxlength="200" placeholder="e.g. Phone number was re-assigned to a different person"></div>
     </div>
     <div data-for="revoke" class="banner warn" style="margin:0">{{ icon('alert-triangle','ic-md') }}<span>Ends this technician's plan immediately. Past revenue is kept in the ledger.</span></div>
     <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary" type="submit">Apply</button></div>

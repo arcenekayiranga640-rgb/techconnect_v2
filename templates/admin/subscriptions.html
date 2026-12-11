@@ -2,7 +2,7 @@
 {% from 'admin/_macros.html' import stat, csrf, plan_badge, days_cell, pager with context %}
 {% block title %}Subscriptions{% endblock %}
 {% block heading %}Subscriptions{% endblock %}
-{% block subheading %}Technician plans: 1-Month 3,000 RWF · 3-Month 7,000 RWF · 7-day free trial{% endblock %}
+{% block subheading %}Technician plans: 1-Month 3,000 RWF · 3-Month 7,000 RWF · {{ TRIAL_DAYS }}-day free trial{% endblock %}
 {% block actions %}<a class="btn ghost sm" href="{{ url_for('admin.export_csv', kind='subscriptions') }}">{{ icon('download','ic-sm') }} Export active</a>{% endblock %}
 {% block content %}
 <div class="grid g6">

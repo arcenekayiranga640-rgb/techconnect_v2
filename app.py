@@ -34,7 +34,7 @@ Run it with:
 Then open http://127.0.0.1:5000 in your browser.
 """
 
-from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, send_from_directory, abort
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, send_from_directory, abort, g
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 import sqlite3
@@ -94,6 +94,7 @@ app = Flask(__name__)
 # ONE support address for the whole site (footer, policy pages, e-mails, messages).
 # It is defined in admin_portal so both modules share it without a circular import.
 SUPPORT_EMAIL = admin_portal.SUPPORT_EMAIL
+TRIAL_DAYS = admin_portal.TRIAL_DAYS          # length of the free trial (one per technician / phone / certificate / device)
 IS_PRODUCTION = bool(os.environ.get("RENDER"))          # Render sets this variable automatically
 
 # All SMTP settings come from environment variables (set them in Render > Environment):
@@ -461,6 +462,72 @@ TRANSLATIONS = {
         "reset_email_intro":"Use the code below to reset your password. It expires in 5 minutes.",
         "reset_email_ignore":"If you did not request this, you can safely ignore this email.",
         "reset_email_help":"Need help? Write to {support}.",
+        # — free trial: {days} days, once per technician / phone / certificate / device —
+        "trial_box_title":"{days}-Day Free Trial Included",
+        "trial_box_text":"Your profile goes live immediately and is visible to all clients for {days} days, completely free. One free trial is offered per technician, phone number, certificate and device.",
+        "trial_privacy_note":"To prevent trial abuse we store one-way cryptographic hashes of your phone number, certificate number and device. They cannot be turned back into your details.",
+        "trial_privacy_link":"Read our Privacy Policy",
+        "trial_welcome":"Welcome, {name}! Your profile is live. Enjoy your {days}-day free trial, then choose a plan to stay listed.",
+        "trial_denied_flash":"Welcome, {name}! Your account has been created, but a {days}-day free trial has already been claimed on this device, phone number, or certificate. Please choose a paid plan to make your profile visible.",
+        "trial_denied_title":"Free trial already claimed",
+        "trial_denied_body":"A {days}-day free trial has already been claimed on this device, phone number, or certificate, so we cannot offer another one. To keep your profile listed, please choose a paid plan: 1-Month for 3,000 RWF or 3-Month for 7,000 RWF. We are sorry for any inconvenience. If you believe this is a mistake, write to {support}.",
+        "plan_banner_blocked":"Your profile is hidden because the free trial was already claimed. Choose a paid plan to make it visible.",
+        "plan_banner_trial":"Free trial active: {left}. Choose a plan before it ends to stay listed.",
+        "plan_banner_expired":"Your plan has ended and your profile may be hidden. Renew to stay listed.",
+        "plan_banner_cta":"View plans",
+        "sp_title":"Choose Your Subscription Plan",
+        "sp_badge_active":"{days}-DAY FREE TRIAL ACTIVE",
+        "sp_badge_visitor":"{days}-DAY FREE TRIAL FOR NEW TECHNICIANS",
+        "sp_badge_blocked":"PAID PLAN REQUIRED",
+        "sp_badge_expired":"PLAN ENDED",
+        "sp_sub_active":"Your profile is live! Select a plan to keep it visible to clients after your free trial ends.",
+        "sp_sub_visitor":"Register to start your free trial, then choose the plan that suits you.",
+        "sp_sub_blocked":"Choose a plan below to make your profile visible to clients.",
+        "sp_sub_expired":"Renew your plan to make your profile visible to clients again.",
+        "sp_banner_active_title":"Your {days}-Day Free Trial is Active",
+        "sp_banner_active_text":"Your profile is visible to all clients, completely free. Subscribe before it ends to stay listed.",
+        "sp_banner_visitor_title":"New technicians get a {days}-Day Free Trial",
+        "sp_banner_visitor_text":"Register and your profile is visible to all clients for {days} days, completely free. One free trial per technician, phone number, certificate and device.",
+        "sp_banner_expired_title":"Your plan has ended",
+        "sp_banner_expired_text":"Renew with one of the plans below to make your profile visible again.",
+        "sp_days_left":"{n} days left",
+        "sp_day_left":"{n} day left",
+        "sp_free":"FREE",
+        "sp_starter":"STARTER",
+        "sp_popular":"MOST POPULAR",
+        "sp_best_value":"BEST VALUE",
+        "sp_plan_1m":"1-Month Plan",
+        "sp_plan_3m":"3-Month Plan",
+        "sp_per_month":"RWF / month",
+        "sp_per_3months":"RWF / 3 months",
+        "sp_original":"Original",
+        "sp_save":"Save",
+        "sp_f_visible30":"Profile visible for 30 days",
+        "sp_f_visible90":"Profile visible for 90 days",
+        "sp_f_search":"Searchable by all clients",
+        "sp_f_contacts":"Contact details visible to paying clients",
+        "sp_f_trial":"{days}-day free trial for new technicians",
+        "sp_f_priority":"Priority listing in search results",
+        "sp_f_savings":"Maximum savings, best deal",
+        "sp_cta_trial":"Start with {days}-Day Free Trial",
+        "sp_cta_choose":"Choose this plan",
+        "sp_cta_note_trial":"No charge during the trial. Then {price} RWF to continue.",
+        "sp_cta_note_paid":"Pay {price} RWF to activate. See how below.",
+        "sp_client_title":"Are you a client looking for a technician?",
+        "sp_client_text":"Pay 200 RWF for 24-hour access to all technician contacts across every trade and location.",
+        "sp_client_btn":"Get 24h Access",
+        "sp_explore":"Want to explore first?",
+        "sp_browse":"Browse technicians",
+        "sp_or":"or",
+        "sp_home":"go to homepage",
+        "howto_title":"How to activate or renew your plan",
+        "howto_1":"Send the plan amount by MTN MoMo to {number}: 3,000 RWF for the 1-Month plan or 7,000 RWF for the 3-Month plan.",
+        "howto_2":"Send us your registered phone number, the plan you chose and the MoMo transaction code (TNX), by email to {support} or on WhatsApp.",
+        "howto_3":"We check the payment and activate your plan, then confirm by email.",
+        "howto_btn":"Email us the payment details",
+        "sp_badge_paid":"PLAN ACTIVE",
+        "sp_banner_paid_title":"Your plan is active",
+        "sp_banner_paid_text":"Valid until {date}. Renew before it ends to stay listed.",
         "already_active":"You already have active access. Contacts are visible.","expired":"expired — refresh page",
     },
     "fr": {
@@ -537,6 +604,72 @@ TRANSLATIONS = {
         "reset_email_intro":"Utilisez le code ci-dessous pour réinitialiser votre mot de passe. Il expire dans 5 minutes.",
         "reset_email_ignore":"Si vous n'êtes pas à l'origine de cette demande, vous pouvez ignorer cet e-mail.",
         "reset_email_help":"Besoin d'aide ? Écrivez à {support}.",
+        # — essai gratuit : {days} jours, une seule fois par technicien / téléphone / certificat / appareil —
+        "trial_box_title":"Essai gratuit de {days} jours inclus",
+        "trial_box_text":"Votre profil est mis en ligne immédiatement et visible par tous les clients pendant {days} jours, entièrement gratuit. Un seul essai gratuit est offert par technicien, numéro de téléphone, certificat et appareil.",
+        "trial_privacy_note":"Pour éviter les abus de l'essai gratuit, nous conservons des empreintes cryptographiques à sens unique de votre numéro de téléphone, de votre numéro de certificat et de votre appareil. Elles ne permettent pas de retrouver vos informations.",
+        "trial_privacy_link":"Lire notre Politique de confidentialité",
+        "trial_welcome":"Bienvenue, {name} ! Votre profil est en ligne. Profitez de vos {days} jours d'essai gratuit, puis choisissez un forfait pour rester visible.",
+        "trial_denied_flash":"Bienvenue, {name} ! Votre compte a été créé, mais un essai gratuit de {days} jours a déjà été utilisé sur cet appareil, avec ce numéro de téléphone ou ce certificat. Veuillez choisir un forfait payant pour rendre votre profil visible.",
+        "trial_denied_title":"Essai gratuit déjà utilisé",
+        "trial_denied_body":"Un essai gratuit de {days} jours a déjà été utilisé sur cet appareil, avec ce numéro de téléphone ou ce certificat ; nous ne pouvons donc pas en offrir un second. Pour rester visible, veuillez choisir un forfait payant : 1 mois pour 3 000 RWF ou 3 mois pour 7 000 RWF. Nous nous excusons pour la gêne occasionnée. Si vous pensez qu'il s'agit d'une erreur, écrivez à {support}.",
+        "plan_banner_blocked":"Votre profil est masqué car l'essai gratuit a déjà été utilisé. Choisissez un forfait payant pour le rendre visible.",
+        "plan_banner_trial":"Essai gratuit actif : {left}. Choisissez un forfait avant la fin pour rester visible.",
+        "plan_banner_expired":"Votre forfait est terminé et votre profil peut être masqué. Renouvelez-le pour rester visible.",
+        "plan_banner_cta":"Voir les forfaits",
+        "sp_title":"Choisissez votre forfait",
+        "sp_badge_active":"ESSAI GRATUIT DE {days} JOURS ACTIF",
+        "sp_badge_visitor":"ESSAI GRATUIT DE {days} JOURS POUR LES NOUVEAUX TECHNICIENS",
+        "sp_badge_blocked":"FORFAIT PAYANT REQUIS",
+        "sp_badge_expired":"FORFAIT TERMINÉ",
+        "sp_sub_active":"Votre profil est en ligne ! Choisissez un forfait pour rester visible auprès des clients après la fin de votre essai gratuit.",
+        "sp_sub_visitor":"Inscrivez-vous pour démarrer votre essai gratuit, puis choisissez le forfait qui vous convient.",
+        "sp_sub_blocked":"Choisissez un forfait ci-dessous pour rendre votre profil visible auprès des clients.",
+        "sp_sub_expired":"Renouvelez votre forfait pour que votre profil redevienne visible auprès des clients.",
+        "sp_banner_active_title":"Votre essai gratuit de {days} jours est actif",
+        "sp_banner_active_text":"Votre profil est visible par tous les clients, entièrement gratuit. Abonnez-vous avant la fin pour rester visible.",
+        "sp_banner_visitor_title":"Les nouveaux techniciens bénéficient de {days} jours d'essai gratuit",
+        "sp_banner_visitor_text":"Inscrivez-vous et votre profil est visible par tous les clients pendant {days} jours, entièrement gratuit. Un seul essai gratuit par technicien, numéro de téléphone, certificat et appareil.",
+        "sp_banner_expired_title":"Votre forfait est terminé",
+        "sp_banner_expired_text":"Renouvelez-le avec l'un des forfaits ci-dessous pour rendre votre profil de nouveau visible.",
+        "sp_days_left":"{n} jours restants",
+        "sp_day_left":"{n} jour restant",
+        "sp_free":"GRATUIT",
+        "sp_starter":"DÉMARRAGE",
+        "sp_popular":"LE PLUS POPULAIRE",
+        "sp_best_value":"MEILLEURE OFFRE",
+        "sp_plan_1m":"Forfait 1 mois",
+        "sp_plan_3m":"Forfait 3 mois",
+        "sp_per_month":"RWF / mois",
+        "sp_per_3months":"RWF / 3 mois",
+        "sp_original":"Prix d'origine",
+        "sp_save":"Économisez",
+        "sp_f_visible30":"Profil visible pendant 30 jours",
+        "sp_f_visible90":"Profil visible pendant 90 jours",
+        "sp_f_search":"Recherchable par tous les clients",
+        "sp_f_contacts":"Coordonnées visibles par les clients payants",
+        "sp_f_trial":"Essai gratuit de {days} jours pour les nouveaux techniciens",
+        "sp_f_priority":"Priorité dans les résultats de recherche",
+        "sp_f_savings":"Économies maximales, meilleure offre",
+        "sp_cta_trial":"Commencer avec {days} jours d'essai gratuit",
+        "sp_cta_choose":"Choisir ce forfait",
+        "sp_cta_note_trial":"Aucun frais pendant l'essai. Ensuite {price} RWF pour continuer.",
+        "sp_cta_note_paid":"Payez {price} RWF pour l'activer. Voir la marche à suivre ci-dessous.",
+        "sp_client_title":"Vous êtes un client à la recherche d'un technicien ?",
+        "sp_client_text":"Payez 200 RWF pour un accès de 24 heures aux coordonnées de tous les techniciens, tous métiers et toutes localités.",
+        "sp_client_btn":"Obtenir l'accès 24 h",
+        "sp_explore":"Envie d'explorer d'abord ?",
+        "sp_browse":"Parcourir les techniciens",
+        "sp_or":"ou",
+        "sp_home":"aller à l'accueil",
+        "howto_title":"Comment activer ou renouveler votre forfait",
+        "howto_1":"Envoyez le montant du forfait par MTN MoMo au {number} : 3 000 RWF pour le forfait 1 mois ou 7 000 RWF pour le forfait 3 mois.",
+        "howto_2":"Envoyez-nous votre numéro de téléphone d'inscription, le forfait choisi et le code de transaction MoMo (TNX), par e-mail à {support} ou sur WhatsApp.",
+        "howto_3":"Nous vérifions le paiement et activons votre forfait, puis nous vous le confirmons par e-mail.",
+        "howto_btn":"Nous envoyer les détails du paiement",
+        "sp_badge_paid":"FORFAIT ACTIF",
+        "sp_banner_paid_title":"Votre forfait est actif",
+        "sp_banner_paid_text":"Valable jusqu'au {date}. Renouvelez-le avant la fin pour rester visible.",
         "already_active":"Vous avez déjà un accès actif. Les contacts sont visibles.","expired":"expiré — actualisez la page",
     }
 }
@@ -547,16 +680,48 @@ def get_lang():
 def get_t():
     return TRANSLATIONS.get(get_lang(), TRANSLATIONS["en"])
 
+# ── Device recognition for the one-free-trial rule ───────────────────────────
+DEVICE_COOKIE = "tc_device"
+
+
+@app.before_request
+def _device_cookie_in():
+    """Registration pages hand every browser a random, HttpOnly device token (kept about 2 years).  Only a KEYED HASH of it
+    is ever stored (admin_portal.trial_identifiers) and it is used for nothing except the one-trial-per-device rule."""
+    g.device_token = request.cookies.get(DEVICE_COOKIE, "")
+    g.device_cookie_new = False
+    if request.path.startswith("/register") and len(g.device_token) < 16:
+        g.device_token = secrets.token_urlsafe(24)
+        g.device_cookie_new = True
+
+
+@app.after_request
+def _device_cookie_out(resp):
+    if getattr(g, "device_cookie_new", False):
+        resp.set_cookie(DEVICE_COOKIE, g.device_token, max_age=2 * 365 * 24 * 3600,
+                        httponly=True, samesite="Lax", secure=IS_PRODUCTION)
+    return resp
+
+
+def _fingerprint_parts():
+    """Browser characteristics reported by the registration page's script (all optional, length-limited)."""
+    f = request.form
+    return {k: (f.get("fp_" + k, "") or "").strip()[:80] for k in ("screen", "tz", "lang", "platform", "cores", "memory")}
+
+
 @app.context_processor
 def inject_lang():
     lang = get_lang()
-    return {"lang": lang, "t": get_t(), "support_email": SUPPORT_EMAIL}
+    return {"lang": lang, "t": get_t(), "support_email": SUPPORT_EMAIL, "trial_days": TRIAL_DAYS, "payment_number": PAYMENT_NUMBER}
 
 
 @app.route("/select-plan")
 def select_plan():
-    """Subscription plan selection page shown after registration."""
-    return render_template("select_plan.html", technician=current_technician())
+    technician = current_technician()
+    plan = admin_portal.technician_plan_state(technician) if technician else None
+    return render_template("select_plan.html", technician=technician, plan=plan, trial_days=TRIAL_DAYS,
+                           payment_number=PAYMENT_NUMBER,
+                           expires_date=admin_portal.fmt_date(plan["expires"]) if plan and plan["expires"] else "")
 
 
 @app.route("/set-lang/<lang>")
@@ -1270,23 +1435,43 @@ def register_step4():
             flash("An account with that email already exists.", "error")
             return redirect(url_for("register"))
 
+        # ONE free trial per technician.  A returning phone number, certificate number or device (even after the old account
+        # was deleted) is recognised by comparing KEYED ONE-WAY HASHES with the trial_claims ledger (admin_portal.py).
+        ids = admin_portal.trial_identifiers(
+            phone, certificate_number, device_token=g.device_token,
+            user_agent=request.headers.get("User-Agent", ""), accept_language=request.headers.get("Accept-Language", ""),
+            fp_parts=_fingerprint_parts())
+        hard, soft = admin_portal.trial_matches(conn, ids)
+        trial_ok = not hard
+
         cursor = conn.execute(
             """INSERT INTO technicians
                 (full_name, qualification_type, degree_level, degree, skill_category,
                  phone, whatsapp, email, password_hash,
                  province, district, sector, bio,
                  photo_filename, certificate_filename, certificate_number,
-                 verification_status, subscription_plan, subscription_expires)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                 verification_status, subscription_plan, subscription_expires, trial_blocked)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (full_name, qualification_type, degree_level, degree, skill_category,
              phone, whatsapp, email, password_hash,
              province, district, sector, bio,
              photo_filename, certificate_filename, certificate_number,
              "Verified" if session.get("reg_verified") else "Pending Review",
-             "trial", admin_portal.to_db(admin_portal.utcnow() + timedelta(days=admin_portal.TRIAL_DAYS))),
+             "trial" if trial_ok else None,
+             admin_portal.to_db(admin_portal.utcnow() + timedelta(days=TRIAL_DAYS)) if trial_ok else admin_portal.to_db(admin_portal.utcnow()),
+             0 if trial_ok else 1),
         )
-        conn.commit()
         new_id = cursor.lastrowid
+        if trial_ok:
+            claimed, matched = admin_portal.claim_trial(
+                conn, new_id, ids, source="registration", review=bool(soft),
+                note="Browser fingerprint matches an earlier claim: please review" if soft else None)
+            if not claimed:        # lost a race with a simultaneous registration using the same phone / certificate / device
+                admin_portal.block_technician_trial(conn, new_id)
+                hard, trial_ok = matched, False
+        if not trial_ok:
+            admin_portal.record_trial_block(conn, new_id, hard)
+        conn.commit()
         conn.close()
 
         # Clear all registration session keys
@@ -1298,7 +1483,11 @@ def register_step4():
             session.pop(key, None)
 
         session["technician_id"] = new_id
-        flash(f"Welcome, {full_name}! Your profile is live. Choose a plan to stay listed after your 7-day free trial.", "success")
+        t = get_t()
+        if trial_ok:
+            flash(t["trial_welcome"].format(name=full_name, days=TRIAL_DAYS), "success")
+        else:
+            flash(t["trial_denied_flash"].format(name=full_name, days=TRIAL_DAYS), "info")
         return redirect(url_for("select_plan"))
 
     return render_template("register_step4.html", t=get_t(), lang=get_lang(), technician=current_technician())
@@ -1382,7 +1571,7 @@ def my_profile():
     finally:
         conn.close()
     return render_template("my_profile.html",
-        technician=tech, portfolio=portfolio, reviews=reviews,
+        technician=tech, portfolio=portfolio, reviews=reviews, plan=admin_portal.technician_plan_state(tech),
         t=get_t(), lang=get_lang())
 
 
@@ -1667,9 +1856,12 @@ def tech_is_public(conn, tech):
     technicians without an active plan are hidden too."""
     if tech is None or tech["is_suspended"]:
         return False
+    exp = admin_portal.from_db(tech["subscription_expires"])
+    active = bool(exp and exp > admin_portal.utcnow())
+    if tech["trial_blocked"] and not active:           # the free trial was already claimed: hidden until a plan is active
+        return False
     if admin_portal.get_setting(conn, "enforce_expiry", "0") == "1":
-        exp = admin_portal.from_db(tech["subscription_expires"])
-        return bool(exp and exp > admin_portal.utcnow())
+        return active
     return True
 
 
@@ -1706,6 +1898,7 @@ def list_technicians():
     _c = get_db_connection()
     try:
         conditions.append("COALESCE(is_suspended, 0) = 0")
+        conditions.append("(COALESCE(trial_blocked, 0) = 0 OR (subscription_expires IS NOT NULL AND subscription_expires > datetime('now')))")
         if admin_portal.get_setting(_c, "enforce_expiry", "0") == "1":
             conditions.append("subscription_expires IS NOT NULL AND subscription_expires > datetime('now')")
     finally:
@@ -2153,7 +2346,7 @@ def submit_review(tech_id):
 
     conn = get_db_connection()
     # Check technician exists
-    tech = conn.execute("SELECT id, is_suspended, subscription_expires FROM technicians WHERE id = ?", (tech_id,)).fetchone()
+    tech = conn.execute("SELECT id, is_suspended, subscription_expires, trial_blocked FROM technicians WHERE id = ?", (tech_id,)).fetchone()
     if not tech_is_public(conn, tech):
         conn.close()
         flash("Technician not found.", "error")

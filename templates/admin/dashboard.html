@@ -5,6 +5,11 @@
 {% block subheading %}Live figures from your database · times shown in Rwanda time (CAT){% endblock %}
 {% block actions %}<a class="btn ghost sm" href="{{ url_for('admin.dashboard') }}">{{ icon('rotate-cw','ic-sm') }} Refresh</a>{% endblock %}
 {% block content %}
+{% if key_changed %}
+<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}
+  <div class="grow"><strong>SECRET_KEY has changed.</strong> Free-trial protection cannot recognise earlier claims until the original key is restored.</div>
+  <a class="btn danger sm" href="{{ url_for('admin.trials') }}">Details</a></div>
+{% endif %}
 {% if warn_default_pw %}
 <div class="banner danger">{{ icon('alert-triangle','ic-lg') }}
   <div class="grow"><strong>You are still using the built-in admin password.</strong> It is visible in the source code. Change it now.</div>
@@ -18,7 +23,7 @@
 </div>
 <div class="grid g3" style="margin-top:16px">
   {{ stat('Client Contact Unlocks', m.unlocks, '200 RWF each · ' ~ (m.unlock_revenue|rwf) ~ ' RWF · ' ~ m.reuse_blocked ~ ' reuse attempts blocked', 'lock-open', 'amber') }}
-  {{ stat('Free-Trial Technicians', m.active_trial, '7-day trial on sign-up', 'sparkles', 'slate') }}
+  {{ stat('Free-Trial Technicians', m.active_trial, TRIAL_DAYS ~ '-day trial, once per technician', 'sparkles', 'slate') }}
   {{ stat('Active Churn Rate (30 days)', m.churn_rate ~ '%', m.churned_30d ~ ' paid plan' ~ ('' if m.churned_30d == 1 else 's') ~ ' lapsed without renewing', 'trending-down', 'red') }}
 </div>
 <div class="grid g4" style="margin-top:16px">
@@ -74,7 +79,7 @@
   var pal=['#2563eb','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#ec4899','#f97316','#14b8a6','#64748b'];
   new Chart(document.getElementById('cTrade'),{type:'pie',data:{labels:TR.map(function(t){return t[0]}),datasets:[{data:TR.map(function(t){return t[1]}),backgroundColor:pal,borderWidth:2,borderColor:'#fff'}]},
     options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{boxWidth:10}}}}});
-  new Chart(document.getElementById('cPlan'),{type:'doughnut',data:{labels:['1-Month (3,000 RWF)','3-Month (7,000 RWF)','7-day trial'],datasets:[{data:[{{ m.active_1m }},{{ m.active_3m }},{{ m.active_trial }}],backgroundColor:['#2563eb','#10b981','#cbd5e1'],borderWidth:3,borderColor:'#fff'}]},
+  new Chart(document.getElementById('cPlan'),{type:'doughnut',data:{labels:['1-Month (3,000 RWF)','3-Month (7,000 RWF)','{{ TRIAL_DAYS }}-day trial'],datasets:[{data:[{{ m.active_1m }},{{ m.active_3m }},{{ m.active_trial }}],backgroundColor:['#2563eb','#10b981','#cbd5e1'],borderWidth:3,borderColor:'#fff'}]},
     options:{responsive:true,maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'bottom',labels:{boxWidth:10}}}}});
 })();
 </script>

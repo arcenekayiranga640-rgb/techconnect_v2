@@ -5,7 +5,7 @@
 {% block content %}
 <div class="banner info">{{ icon('database','ic-lg') }}<div class="grow"><strong>Back up regularly.</strong> On Render's free tier the database is erased whenever the service restarts, so these CSV files may be your only copy. Password hashes are never exported.</div></div>
 <div class="grid g3">
-{% set meta = {'technicians':('users','User database'),'subscriptions':('calendar','Active subscriptions'),'subscription-payments':('wallet','Subscription payments'),'unlock-ledger':('lock-open','Client unlock ledger'),'transactions':('receipt','Financial ledger'),'retention-alerts':('bell','Reminder email log')} %}
+{% set meta = {'technicians':('users','User database'),'subscriptions':('calendar','Active subscriptions'),'subscription-payments':('wallet','Subscription payments'),'unlock-ledger':('lock-open','Client unlock ledger'),'transactions':('receipt','Financial ledger'),'retention-alerts':('bell','Reminder email log'),'trial-claims':('sparkles','Free-trial ledger')} %}
 {% for key, desc, n in items %}
   <div class="panel" style="margin:0"><div class="panel-b" style="display:flex;flex-direction:column;gap:12px;height:100%">
     <div style="display:flex;gap:12px;align-items:center"><span class="ic-box">{{ icon(meta[key][0]) }}</span><div><strong>{{ meta[key][1] }}</strong><div class="muted" style="font-size:.78rem">{{ n }} row{{ '' if n == 1 else 's' }}</div></div></div>

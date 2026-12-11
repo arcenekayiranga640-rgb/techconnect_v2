@@ -1,30 +1,58 @@
 {% extends "base.html" %}
-{% block title %}Choose Your Plan — TechConnect{% endblock %}
+{% block title %}{{ t.sp_title }} — TechConnect{% endblock %}
 {% block content %}
+{# state: visitor (not a technician) | trial_active | paid_active | blocked (free trial already claimed) | expired | none #}
+{% set state = plan.state if plan else 'visitor' %}
+{% set is_tech = plan is not none %}
+{% set dl = plan.days_left if plan else none %}
+{% set left = (t.sp_day_left.format(n=dl) if dl == 1 else t.sp_days_left.format(n=dl)) if dl else '' %}
 <div style="max-width:860px;margin:0 auto;">
 
   <!-- Header -->
   <div style="text-align:center;margin-bottom:36px;">
-    <div style="display:inline-block;background:#d1fae5;color:#065f46;font-size:0.78rem;font-weight:700;padding:4px 14px;border-radius:20px;letter-spacing:0.5px;margin-bottom:12px;">
-      {{ icon('sparkles', 'ic-t') }}7-DAY FREE TRIAL ACTIVATED
-    </div>
-    <h1 style="color:#0F172A;font-size:1.8rem;margin:0 0 10px;">Choose Your Subscription Plan</h1>
-    <p style="color:#64748b;font-size:0.95rem;max-width:480px;margin:0 auto;line-height:1.6;">
-      Your profile is live! Select a plan to keep it visible to clients after your free trial ends.
+    {% if state == 'blocked' %}
+      <div style="display:inline-block;background:#dbeafe;color:#1e40af;font-size:0.78rem;font-weight:700;padding:4px 14px;border-radius:20px;letter-spacing:0.5px;margin-bottom:12px;">{{ icon('wallet', 'ic-t') }}{{ t.sp_badge_blocked }}</div>
+    {% elif state in ('expired', 'none') %}
+      <div style="display:inline-block;background:#fef3c7;color:#92400e;font-size:0.78rem;font-weight:700;padding:4px 14px;border-radius:20px;letter-spacing:0.5px;margin-bottom:12px;">{{ icon('clock', 'ic-t') }}{{ t.sp_badge_expired }}</div>
+    {% else %}
+      <div style="display:inline-block;background:#d1fae5;color:#065f46;font-size:0.78rem;font-weight:700;padding:4px 14px;border-radius:20px;letter-spacing:0.5px;margin-bottom:12px;">
+        {{ icon('sparkles', 'ic-t') }}{% if state == 'visitor' %}{{ t.sp_badge_visitor.format(days=trial_days) }}{% elif state == 'trial_active' %}{{ t.sp_badge_active.format(days=trial_days) }}{% else %}{{ t.sp_badge_paid }}{% endif %}
+      </div>
+    {% endif %}
+    <h1 style="color:#0F172A;font-size:1.8rem;margin:0 0 10px;">{{ t.sp_title }}</h1>
+    <p style="color:#64748b;font-size:0.95rem;max-width:520px;margin:0 auto;line-height:1.6;">
+      {% if state == 'visitor' %}{{ t.sp_sub_visitor }}{% elif state == 'trial_active' %}{{ t.sp_sub_active }}{% elif state == 'paid_active' %}{{ t.sp_banner_paid_text.format(date=expires_date) }}{% elif state == 'blocked' %}{{ t.sp_sub_blocked }}{% else %}{{ t.sp_sub_expired }}{% endif %}
     </p>
   </div>
 
-  <!-- Free Trial Banner -->
-  <div style="background:linear-gradient(135deg,#0F172A,#1e3a5f);border-radius:12px;padding:20px 28px;margin-bottom:28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-    <div>
-      <p style="color:#F59E0B;font-weight:700;font-size:0.9rem;margin:0 0 4px;">{{ icon('alarm-clock', 'ic-t') }}Your 7-Day Free Trial is Now Active</p>
-      <p style="color:#94a3b8;font-size:0.82rem;margin:0;">Your profile is visible to all clients for the next 7 days — completely free. Subscribe before it ends to stay listed.</p>
+  <!-- Status banner -->
+  {% if state == 'blocked' %}
+    <div role="status" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:20px 28px;margin-bottom:28px;">
+      <p style="color:#1e40af;font-weight:700;font-size:0.95rem;margin:0 0 6px;">{{ icon('info', 'ic-t') }}{{ t.trial_denied_title }}</p>
+      <p style="color:#1e3a8a;font-size:0.86rem;line-height:1.7;margin:0;">{{ t.trial_denied_body.format(days=trial_days, support=support_email) }}</p>
     </div>
-    <div style="background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:10px 18px;text-align:center;flex-shrink:0;">
-      <p style="color:#F59E0B;font-weight:700;font-size:1.1rem;margin:0;">7 Days</p>
-      <p style="color:#94a3b8;font-size:0.72rem;margin:0;">FREE</p>
+  {% elif state in ('expired', 'none') %}
+    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:20px 28px;margin-bottom:28px;">
+      <p style="color:#92400e;font-weight:700;font-size:0.9rem;margin:0 0 4px;">{{ icon('clock', 'ic-t') }}{{ t.sp_banner_expired_title }}</p>
+      <p style="color:#78350f;font-size:0.84rem;margin:0;">{{ t.sp_banner_expired_text }}</p>
     </div>
-  </div>
+  {% elif state == 'paid_active' %}
+    <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:20px 28px;margin-bottom:28px;">
+      <p style="color:#065f46;font-weight:700;font-size:0.9rem;margin:0 0 4px;">{{ icon('check-circle', 'ic-t') }}{{ t.sp_banner_paid_title }}</p>
+      <p style="color:#047857;font-size:0.84rem;margin:0;">{{ t.sp_banner_paid_text.format(date=expires_date) }}{% if left %} · {{ left }}{% endif %}</p>
+    </div>
+  {% else %}
+    <div style="background:linear-gradient(135deg,#0F172A,#1e3a5f);border-radius:12px;padding:20px 28px;margin-bottom:28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+      <div style="flex:1;min-width:220px;">
+        <p style="color:#F59E0B;font-weight:700;font-size:0.9rem;margin:0 0 4px;">{{ icon('alarm-clock', 'ic-t') }}{% if state == 'visitor' %}{{ t.sp_banner_visitor_title.format(days=trial_days) }}{% else %}{{ t.sp_banner_active_title.format(days=trial_days) }}{% endif %}</p>
+        <p style="color:#94a3b8;font-size:0.82rem;margin:0;">{% if state == 'visitor' %}{{ t.sp_banner_visitor_text.format(days=trial_days) }}{% else %}{{ t.sp_banner_active_text }}{% endif %}</p>
+      </div>
+      <div style="background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:10px 18px;text-align:center;flex-shrink:0;">
+        <p style="color:#F59E0B;font-weight:700;font-size:1.1rem;margin:0;">{% if state == 'trial_active' and left %}{{ left }}{% else %}{{ trial_days }} {{ 'days' if lang != 'fr' else 'jours' }}{% endif %}</p>
+        <p style="color:#94a3b8;font-size:0.72rem;margin:0;">{{ t.sp_free }}</p>
+      </div>
+    </div>
+  {% endif %}
 
   <!-- Plan Cards -->
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:32px;">
@@ -32,83 +60,105 @@
     <!-- 1-Month Plan -->
     <div style="background:white;border-radius:16px;border:2px solid #e2e8f0;padding:32px 28px;position:relative;">
       <div style="margin-bottom:20px;">
-        <p style="color:#64748b;font-size:0.78rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin:0 0 8px;">Starter</p>
-        <h2 style="color:#0F172A;font-size:1.4rem;margin:0 0 6px;">1-Month Plan</h2>
-        <div style="display:inline-block;background:#fef3c7;color:#92400e;font-size:0.72rem;font-weight:700;padding:3px 10px;border-radius:12px;">25% OFF</div>
+        <p style="color:#64748b;font-size:0.78rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin:0 0 8px;">{{ t.sp_starter }}</p>
+        <h2 style="color:#0F172A;font-size:1.4rem;margin:0 0 6px;">{{ t.sp_plan_1m }}</h2>
+        <div style="display:inline-block;background:#fef3c7;color:#92400e;font-size:0.72rem;font-weight:700;padding:3px 10px;border-radius:12px;">-25%</div>
       </div>
       <div style="margin-bottom:24px;">
         <div style="display:flex;align-items:baseline;gap:8px;">
           <span style="font-size:2rem;font-weight:700;color:#0F172A;">3,000</span>
-          <span style="color:#64748b;font-size:0.85rem;">RWF / month</span>
+          <span style="color:#64748b;font-size:0.85rem;">{{ t.sp_per_month }}</span>
         </div>
         <div style="color:#94a3b8;font-size:0.78rem;margin-top:4px;">
-          <s>Original: 4,000 RWF</s>
-          <span style="color:#10B981;font-weight:600;margin-left:8px;">Save 1,000 RWF</span>
+          <s>{{ t.sp_original }}: 4,000 RWF</s>
+          <span style="color:#10B981;font-weight:600;margin-left:8px;">{{ t.sp_save }} 1,000 RWF</span>
         </div>
       </div>
       <ul style="list-style:none;padding:0;margin:0 0 28px;display:flex;flex-direction:column;gap:10px;">
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> Profile visible for 30 days</li>
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> Searchable by all clients</li>
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> Contact details visible to paying clients</li>
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> 7-day free trial included</li>
+        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_visible30 }}</li>
+        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_search }}</li>
+        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_contacts }}</li>
+        {% if state == 'visitor' %}<li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_trial.format(days=trial_days) }}</li>{% endif %}
       </ul>
-      <a href="{{ url_for('pay') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">
-        Start with 7-Day Free Trial
-      </a>
-      <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">No charge during trial. Pay 3,000 RWF to continue.</p>
+      {% if is_tech %}
+        <a href="#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
+        <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_paid.format(price='3,000') }}</p>
+      {% else %}
+        <a href="{{ url_for('register') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_trial.format(days=trial_days) }}</a>
+        <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_trial.format(price='3,000') }}</p>
+      {% endif %}
     </div>
 
     <!-- 3-Month Plan -->
     <div style="background:white;border-radius:16px;border:2px solid #2563EB;padding:32px 28px;position:relative;box-shadow:0 8px 24px rgba(37,99,235,0.12);">
       <div style="position:absolute;top:-14px;left:50%;transform:translateX(-50%);background:#2563EB;color:white;font-size:0.72rem;font-weight:700;padding:5px 16px;border-radius:20px;white-space:nowrap;">
-        {{ icon('star','ic-sm ic-fill ic-t') }}BEST VALUE
+        {{ icon('star','ic-sm ic-fill ic-t') }}{{ t.sp_best_value }}
       </div>
       <div style="margin-bottom:20px;margin-top:8px;">
-        <p style="color:#2563EB;font-size:0.78rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin:0 0 8px;">Most Popular</p>
-        <h2 style="color:#0F172A;font-size:1.4rem;margin:0 0 6px;">3-Month Plan</h2>
-        <div style="display:inline-block;background:#d1fae5;color:#065f46;font-size:0.72rem;font-weight:700;padding:3px 10px;border-radius:12px;">41.6% OFF</div>
+        <p style="color:#2563EB;font-size:0.78rem;font-weight:600;letter-spacing:1px;text-transform:uppercase;margin:0 0 8px;">{{ t.sp_popular }}</p>
+        <h2 style="color:#0F172A;font-size:1.4rem;margin:0 0 6px;">{{ t.sp_plan_3m }}</h2>
+        <div style="display:inline-block;background:#d1fae5;color:#065f46;font-size:0.72rem;font-weight:700;padding:3px 10px;border-radius:12px;">-41.6%</div>
       </div>
       <div style="margin-bottom:24px;">
         <div style="display:flex;align-items:baseline;gap:8px;">
           <span style="font-size:2rem;font-weight:700;color:#0F172A;">7,000</span>
-          <span style="color:#64748b;font-size:0.85rem;">RWF / 3 months</span>
+          <span style="color:#64748b;font-size:0.85rem;">{{ t.sp_per_3months }}</span>
         </div>
         <div style="color:#94a3b8;font-size:0.78rem;margin-top:4px;">
-          <s>Original: 12,000 RWF</s>
-          <span style="color:#10B981;font-weight:600;margin-left:8px;">Save 5,000 RWF</span>
+          <s>{{ t.sp_original }}: 12,000 RWF</s>
+          <span style="color:#10B981;font-weight:600;margin-left:8px;">{{ t.sp_save }} 5,000 RWF</span>
         </div>
-        <div style="color:#2563EB;font-size:0.78rem;margin-top:2px;font-weight:500;">≈ 2,333 RWF/month</div>
+        <div style="color:#2563EB;font-size:0.78rem;margin-top:2px;font-weight:500;">≈ 2,333 RWF / {{ 'month' if lang != 'fr' else 'mois' }}</div>
       </div>
       <ul style="list-style:none;padding:0;margin:0 0 28px;display:flex;flex-direction:column;gap:10px;">
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> Profile visible for 90 days</li>
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> Searchable by all clients</li>
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> Contact details visible to paying clients</li>
-        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> 7-day free trial included</li>
-        <li style="font-size:0.84rem;color:#10B981;display:flex;align-items:center;gap:8px;font-weight:600;"><span style="display:inline-flex;">{{ icon('check','ic-md') }}</span> Priority listing in search results</li>
-        <li style="font-size:0.84rem;color:#10B981;display:flex;align-items:center;gap:8px;font-weight:600;"><span style="display:inline-flex;">{{ icon('check','ic-md') }}</span> Maximum savings — best deal</li>
+        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_visible90 }}</li>
+        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_search }}</li>
+        <li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_contacts }}</li>
+        {% if state == 'visitor' %}<li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_trial.format(days=trial_days) }}</li>{% endif %}
+        <li style="font-size:0.84rem;color:#10B981;display:flex;align-items:center;gap:8px;font-weight:600;"><span style="display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_priority }}</li>
+        <li style="font-size:0.84rem;color:#10B981;display:flex;align-items:center;gap:8px;font-weight:600;"><span style="display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_savings }}</li>
       </ul>
-      <a href="{{ url_for('pay') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">
-        Start with 7-Day Free Trial
-      </a>
-      <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">No charge during trial. Pay 7,000 RWF to continue.</p>
+      {% if is_tech %}
+        <a href="#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
+        <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_paid.format(price='7,000') }}</p>
+      {% else %}
+        <a href="{{ url_for('register') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_trial.format(days=trial_days) }}</a>
+        <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_trial.format(price='7,000') }}</p>
+      {% endif %}
     </div>
   </div>
+
+  {% if is_tech %}
+  <!-- How to activate or renew (manual MoMo payment, confirmed by the admin) -->
+  <div id="how-to-pay" style="background:white;border:1px solid #e2e8f0;border-radius:12px;padding:24px 28px;margin-bottom:28px;">
+    <h3 style="color:#0F172A;font-size:1.05rem;margin:0 0 14px;">{{ icon('wallet', 'ic-t') }}{{ t.howto_title }}</h3>
+    <ol style="color:#475569;font-size:0.88rem;line-height:1.8;padding-left:20px;margin:0 0 16px;">
+      <li>{{ t.howto_1.format(number=payment_number) }}</li>
+      <li>{{ t.howto_2.format(support=support_email) }}</li>
+      <li>{{ t.howto_3 }}</li>
+    </ol>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;">
+      <a href="mailto:{{ support_email }}?subject={{ t.howto_btn|urlencode }}" style="background:#2563EB;color:white;padding:10px 20px;border-radius:8px;font-weight:600;font-size:0.85rem;text-decoration:none;">{{ icon('mail', 'ic-t') }}{{ t.howto_btn }}</a>
+      <a href="https://wa.me/250794419258" target="_blank" rel="noopener" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;padding:10px 20px;border-radius:8px;font-weight:600;font-size:0.85rem;text-decoration:none;">{{ icon('message-circle', 'ic-t') }}WhatsApp</a>
+    </div>
+  </div>
+  {% endif %}
 
   <!-- Client Pass -->
   <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:20px 28px;margin-bottom:28px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
     <div>
-      <p style="color:#92400e;font-weight:700;font-size:0.9rem;margin:0 0 4px;">{{ icon('users', 'ic-t') }}Are you a client looking for a technician?</p>
-      <p style="color:#78350f;font-size:0.82rem;margin:0;">Pay 200 RWF for 24-hour access to all technician contacts across every trade and location.</p>
+      <p style="color:#92400e;font-weight:700;font-size:0.9rem;margin:0 0 4px;">{{ icon('users', 'ic-t') }}{{ t.sp_client_title }}</p>
+      <p style="color:#78350f;font-size:0.82rem;margin:0;">{{ t.sp_client_text }}</p>
     </div>
     <a href="{{ url_for('pay') }}" style="background:#F59E0B;color:white;padding:10px 20px;border-radius:8px;font-weight:600;font-size:0.85rem;text-decoration:none;white-space:nowrap;">
-      Get 24h Access — 200 RWF
+      {{ t.sp_client_btn }} — 200 RWF
     </a>
   </div>
 
   <p style="text-align:center;color:#94a3b8;font-size:0.82rem;">
-    Want to explore first?
-    <a href="{{ url_for('list_technicians') }}" style="color:#2563EB;font-weight:600;text-decoration:none;">Browse technicians</a>
-    or <a href="{{ url_for('home') }}" style="color:#2563EB;font-weight:600;text-decoration:none;">go to homepage</a>.
+    {{ t.sp_explore }}
+    <a href="{{ url_for('list_technicians') }}" style="color:#2563EB;font-weight:600;text-decoration:none;">{{ t.sp_browse }}</a>
+    {{ t.sp_or }} <a href="{{ url_for('home') }}" style="color:#2563EB;font-weight:600;text-decoration:none;">{{ t.sp_home }}</a>.
   </p>
 </div>
 <style>

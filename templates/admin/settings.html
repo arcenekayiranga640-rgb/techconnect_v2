@@ -5,6 +5,8 @@
 {% block subheading %}Automation, security and the admin audit log{% endblock %}
 {% block content %}
 {% if info.default_pw %}<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>Default admin password in use.</strong> Change it below, or set an <code>ADMIN_PASSWORD</code> environment variable on your host.</div></div>{% endif %}
+{% if info.trial_key_changed %}<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>SECRET_KEY has changed.</strong> Free-trial claims recorded under the old key can no longer be matched. Restore the original <code>SECRET_KEY</code>, or accept the new one below.</div>
+  <form method="post" action="{{ url_for('admin.settings_trial_key') }}">{{ csrf() }}<button class="btn danger sm" type="submit">Accept new key</button></form></div>{% endif %}
 <div class="grid g2" style="align-items:start">
   <div>
     <div class="panel"><div class="panel-h"><h2>Automation &amp; visibility</h2></div><div class="panel-b">
@@ -12,7 +14,9 @@
         <label class="inline-check" style="margin-bottom:6px"><input type="checkbox" name="retention_enabled" value="1" {{ 'checked' if cfg.retention_enabled == '1' }}> <strong>Send automatic reminder emails</strong></label>
         <p class="muted" style="margin:0 0 16px 26px;font-size:.8rem">Emails technicians 7, 3 and 1 day before their plan expires. Checked hourly and shortly after the server starts.</p>
         <label class="inline-check" style="margin-bottom:6px"><input type="checkbox" name="enforce_expiry" value="1" {{ 'checked' if cfg.enforce_expiry == '1' }}> <strong>Hide technicians whose plan has expired</strong></label>
-        <p class="muted" style="margin:0 0 16px 26px;font-size:.8rem">Off by default. When on, only technicians with an active trial or plan appear in client search. Suspended accounts are always hidden.</p>
+        <p class="muted" style="margin:0 0 16px 26px;font-size:.8rem">Off by default. When on, only technicians with an active trial or plan appear in client search. Suspended accounts are always hidden. Technicians whose free trial was refused stay hidden until they have an active plan.</p>
+        <label class="inline-check" style="margin-bottom:6px"><input type="checkbox" name="trial_fp_block" value="1" {{ 'checked' if cfg.trial_fp_block == '1' }}> <strong>Also refuse a free trial on a browser-fingerprint match</strong></label>
+        <p class="muted" style="margin:0 0 16px 26px;font-size:.8rem">Off by default. A phone number, certificate number or device cookie match always refuses the trial. A fingerprint-only match (same browser, screen, time zone and language) is just flagged for review, because many people own identical phones. Turning this on can wrongly refuse honest new technicians.</p>
         <div class="field"><label class="lbl">Public site URL (used in email links)</label><input type="url" name="site_url" value="{{ cfg.site_url }}" placeholder="https://your-site.onrender.com"></div>
         <button class="btn primary" type="submit">Save settings</button></form></div></div>
     <div class="panel"><div class="panel-h"><h2>Change admin password</h2></div><div class="panel-b">
@@ -29,6 +33,7 @@
     <div class="panel"><div class="panel-h"><h2>Security status</h2></div><div class="panel-b"><dl class="kv">
       <dt>Admin password</dt><dd>{{ info.password_source }} {% if info.default_pw %}<span class="badge red">unsafe</span>{% else %}<span class="badge green">ok</span>{% endif %}</dd>
       <dt>Session signing key</dt><dd>{% if info.secret_from_env %}<span class="badge green">SECRET_KEY environment variable</span>{% else %}<span class="badge amber">generated key file</span> <span class="muted">Set <code>SECRET_KEY</code> on your host for a permanent key.</span>{% endif %}</dd>
+      <dt>Free-trial protection</dt><dd>{% if info.trial_key_changed %}<span class="badge red">key changed</span>{% else %}<span class="badge green">active</span>{% endif %} <span class="muted">HMAC-SHA-256 hashes keyed with SECRET_KEY</span></dd>
       <dt>Admin session</dt><dd>Signs out after 60 minutes of inactivity</dd>
       <dt>Login protection</dt><dd>5 wrong passwords / 15 min per IP, then locked out</dd>
       <dt>Forms</dt><dd>CSRF token required on every admin action</dd>

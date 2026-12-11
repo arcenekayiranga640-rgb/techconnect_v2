@@ -20,6 +20,7 @@ Contents
   7. background scheduler for retention reminders
 """
 import csv
+import hashlib
 import hmac
 import io
 import math
@@ -45,8 +46,8 @@ PLANS = {
     "1-month": {"label": "1-Month", "price": 3000, "days": 30},
     "3-month": {"label": "3-Month", "price": 7000, "days": 90},
 }
-PLAN_LABELS = {**{k: v["label"] for k, v in PLANS.items()}, "trial": "7-Day Trial"}
-TRIAL_DAYS = 7
+TRIAL_DAYS = 30            # length of the free trial every new technician gets (once - see the trial_claims ledger)
+PLAN_LABELS = {**{k: v["label"] for k, v in PLANS.items()}, "trial": f"{TRIAL_DAYS}-Day Trial"}
 UNLOCK_PRICE = 200
 UNLOCK_HOURS = 24
 # The ONE support address for the whole site (footer, policies, e-mails).  It lives here so that
@@ -67,7 +68,7 @@ LOGIN_WINDOW = 15 * 60                # 5 failures / 15 min / IP -> locked out
 CAT_OFFSET = timedelta(hours=2)       # Rwanda time (UTC+2); the DB stores UTC
 DB_FMT = "%Y-%m-%d %H:%M:%S"
 
-_deps = {"db": None, "mailer": None, "mail_ready": lambda: False, "mail_problem": lambda: None}
+_deps = {"db": None, "mailer": None, "mail_ready": lambda: False, "mail_problem": lambda: None, "secret_key": None}
 
 
 def utcnow():
@@ -173,6 +174,7 @@ def ensure_schema(conn):
         ("is_suspended", "INTEGER DEFAULT 0"),
         ("suspended_reason", "TEXT DEFAULT NULL"),
         ("suspended_at", "TEXT DEFAULT NULL"),
+        ("trial_blocked", "INTEGER DEFAULT 0"),
     ]:
         try:
             conn.execute(f"ALTER TABLE technicians ADD COLUMN {col} {defn}")
@@ -254,12 +256,41 @@ def ensure_schema(conn):
     );
     """)
 
-    # Every technician who has never had a plan gets the promised 7-day trial,
-    # counted from their sign-up date.  (A revoked plan has expires set, so it is left alone.)
-    conn.execute("""
+    # Free-trial abuse protection: a permanent ledger of ONE-WAY HASHES (never the raw phone / certificate / device).
+    # It is a separate table, so it survives the deletion of a technician's account.
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS trial_claims (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        technician_id INTEGER,
+        phone_hash    TEXT,
+        cert_hash     TEXT,
+        device_hash   TEXT,
+        fp_hash       TEXT,
+        trial_days    INTEGER,
+        source        TEXT NOT NULL DEFAULT 'registration',
+        review_flag   INTEGER NOT NULL DEFAULT 0,
+        note          TEXT,
+        claimed_at    TEXT DEFAULT (datetime('now'))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_trial_phone  ON trial_claims(phone_hash);
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_trial_cert   ON trial_claims(cert_hash);
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_trial_device ON trial_claims(device_hash);
+    CREATE INDEX IF NOT EXISTS idx_trial_fp ON trial_claims(fp_hash);
+
+    CREATE TABLE IF NOT EXISTS trial_blocks (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        technician_id INTEGER,
+        matched       TEXT,
+        created_at    TEXT DEFAULT (datetime('now'))
+    );
+    """)
+
+    # Every technician who has never had a plan gets the promised free trial,
+    # counted from their sign-up date.  (A revoked / blocked plan has expires set, so it is left alone.)
+    conn.execute(f"""
         UPDATE technicians
            SET subscription_plan = 'trial',
-               subscription_expires = datetime(COALESCE(created_at, datetime('now')), '+7 days')
+               subscription_expires = datetime(COALESCE(created_at, datetime('now')), '+{int(TRIAL_DAYS)} days')
          WHERE subscription_plan IS NULL AND subscription_expires IS NULL
     """)
 
@@ -281,6 +312,15 @@ def ensure_schema(conn):
                  WHERE TRIM(COALESCE(code, '')) != ''
             """, (UNLOCK_PRICE,))
         conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('unlock_backfill_done', '1')")
+
+    # One-time: every account that exists today has already used its trial, so record it - otherwise deleting the
+    # account and registering again would earn a second one.  Needs the secret key, so it runs from init_app().
+    if _deps.get("secret_key") and not conn.execute("SELECT 1 FROM app_settings WHERE key='trial_claims_backfill_done'").fetchone():
+        # (an account that was REFUSED a trial never used one, so its identifiers are not recorded)
+        for t in conn.execute("SELECT id, phone, certificate_number FROM technicians WHERE COALESCE(trial_blocked, 0) = 0").fetchall():
+            _insert_claim_lenient(conn, t["id"], trial_identifiers(t["phone"], t["certificate_number"]), "backfill",
+                                  "Existing account when trial protection was introduced")
+        conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('trial_claims_backfill_done', '1')")
     conn.commit()
 
 
@@ -290,6 +330,7 @@ def ensure_schema(conn):
 SETTING_DEFAULTS = {
     "retention_enabled": "1",
     "enforce_expiry": "0",
+    "trial_fp_block": "0",
     "site_url": os.environ.get("SITE_URL", "https://techconnect-v2.onrender.com"),
 }
 
@@ -437,6 +478,8 @@ def apply_subscription_action(conn, tech_id, action, plan=None, days=None, metho
         (tech_id,)).fetchone()
     if not tech:
         return False, "Technician not found."
+    if action == "trial":
+        return grant_trial(conn, tech_id, days=days, note=note)
     now = utcnow()
     current_exp = from_db(tech["subscription_expires"])
     method = method if method in PAYMENT_METHODS else "other"
@@ -747,7 +790,193 @@ def decorate_technician(row, now=None):
     else:
         t["sub_state"] = "expired"
     t["verified"] = (t.get("verification_status") == "Verified")
+    t["trial_blocked"] = bool(t.get("trial_blocked"))
     return t
+
+
+# ── 5e. Free-trial abuse protection ─────────────────────────────────────────
+# Every technician gets ONE free trial.  To recognise a returning person (even after they delete their account) we
+# keep a ledger of one-way hashes of: their phone number, their certificate number and their device.
+#
+# The hash is HMAC-SHA-256 keyed with the site's SECRET_KEY, which is the correct way to "salt" a SHA-256 hash with a
+# secret: a stolen copy of the database cannot be used to test guesses without that key.  Each kind of identifier is
+# hashed under its own label, so a phone hash can never equal a certificate hash.  Raw values are never stored.
+def _secret_bytes():
+    fn = _deps.get("secret_key")
+    key = fn() if callable(fn) else None
+    if not key:
+        try:
+            key = current_app.secret_key
+        except RuntimeError:
+            key = None
+    if not key:
+        raise RuntimeError("trial hashing needs the application's secret key")
+    return key.encode("utf-8") if isinstance(key, str) else key
+
+
+def trial_hash(kind, value):
+    return hmac.new(_secret_bytes(), f"tc-trial-v1|{kind}|{value}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def normalize_trial_phone(raw):
+    """'+250 788-123-456' and '0788123456' are the same person."""
+    p = normalize_phone(raw)
+    if p:
+        return p
+    digits = re.sub(r"\D", "", raw or "")
+    return digits if len(digits) >= 7 else None
+
+
+def normalize_certificate(raw):
+    """'210511-LSV 0112025' and '210511lsv0112025' are the same certificate.  Placeholders such as 'N/A' or '123'
+    are ignored (too short / too few digits), otherwise two honest users could collide on junk."""
+    c = re.sub(r"[^A-Z0-9]", "", (raw or "").upper())
+    return c if len(c) >= 8 and sum(ch.isdigit() for ch in c) >= 3 else None
+
+
+def fingerprint_hash(user_agent, accept_language, parts):
+    """Hash of browser characteristics (user agent, language, screen, time zone, ...).  Without the JavaScript-reported
+    screen + time zone it would be identical for millions of phones, so in that case there is no fingerprint at all."""
+    parts = parts or {}
+    screen, tz = (parts.get("screen") or "").strip(), (parts.get("tz") or "").strip()
+    if not screen or not tz:
+        return None
+    canon = "|".join([(user_agent or "")[:300], (accept_language or "")[:100], screen[:40], tz[:60],
+                      (parts.get("lang") or "")[:60], (parts.get("platform") or "")[:60],
+                      (parts.get("cores") or "")[:4], (parts.get("memory") or "")[:4]])
+    return trial_hash("fingerprint", canon)
+
+
+def trial_identifiers(phone, certificate_number, device_token=None, user_agent=None, accept_language=None, fp_parts=None):
+    """-> {'phone_hash', 'cert_hash', 'device_hash', 'fp_hash'}   (any of them may be None)."""
+    p, c = normalize_trial_phone(phone), normalize_certificate(certificate_number)
+    token = (device_token or "").strip()
+    return {
+        "phone_hash": trial_hash("phone", p) if p else None,
+        "cert_hash": trial_hash("certificate", c) if c else None,
+        "device_hash": trial_hash("device", token) if len(token) >= 16 else None,
+        "fp_hash": fingerprint_hash(user_agent, accept_language, fp_parts),
+    }
+
+
+_CLAIM_SIGNALS = (("phone_hash", "phone"), ("cert_hash", "certificate"), ("device_hash", "device"))
+
+
+def trial_matches(conn, ids, fp_block=None):
+    """Which identifiers have claimed a trial before?  -> (hard, soft) lists of signal names.
+    hard = phone / certificate / device cookie  (these block the trial)
+    soft = browser fingerprint only             (flagged for admin review; blocks only if the admin switched that on)"""
+    if fp_block is None:
+        fp_block = get_setting(conn, "trial_fp_block", "0") == "1"
+    hard, soft = [], []
+    for col, name in _CLAIM_SIGNALS:
+        h = ids.get(col)
+        if h and conn.execute(f"SELECT 1 FROM trial_claims WHERE {col} = ? LIMIT 1", (h,)).fetchone():
+            hard.append(name)
+    fp = ids.get("fp_hash")
+    if fp and conn.execute("SELECT 1 FROM trial_claims WHERE fp_hash = ? LIMIT 1", (fp,)).fetchone():
+        (hard if fp_block else soft).append("fingerprint")
+    return hard, soft
+
+
+def claim_trial(conn, tech_id, ids, source="registration", review=False, note=None, days=None):
+    """Record that this person has now used their trial.  The UNIQUE indexes make it race-proof: two simultaneous
+    registrations with the same phone / certificate / device cannot both succeed.  -> (ok, matched_signals)"""
+    try:
+        conn.execute(
+            """INSERT INTO trial_claims (technician_id, phone_hash, cert_hash, device_hash, fp_hash, trial_days, source, review_flag, note)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (tech_id, ids.get("phone_hash"), ids.get("cert_hash"), ids.get("device_hash"), ids.get("fp_hash"),
+             days or TRIAL_DAYS, source, 1 if review else 0, note))
+        return True, []
+    except sqlite3.IntegrityError:
+        hard, _ = trial_matches(conn, ids, fp_block=False)
+        return False, hard or ["phone"]
+
+
+def _insert_claim_lenient(conn, tech_id, ids, source, note, days=None):
+    """Like claim_trial but never fails: hashes that are already in the ledger are simply skipped
+    (used for the one-time backfill and for admin-granted trials)."""
+    ids = dict(ids)
+    for col, _ in _CLAIM_SIGNALS:
+        if ids.get(col) and conn.execute(f"SELECT 1 FROM trial_claims WHERE {col} = ? LIMIT 1", (ids[col],)).fetchone():
+            ids[col] = None
+    if not any(ids.get(col) for col, _ in _CLAIM_SIGNALS):
+        return False
+    return claim_trial(conn, tech_id, ids, source=source, note=note, days=days)[0]
+
+
+def record_trial_block(conn, tech_id, matched):
+    conn.execute("INSERT INTO trial_blocks (technician_id, matched) VALUES (?, ?)", (tech_id, ",".join(matched)))
+
+
+def block_technician_trial(conn, tech_id):
+    """No trial for this account: no active plan, and hidden from search until a plan is activated."""
+    conn.execute("UPDATE technicians SET subscription_plan = NULL, subscription_expires = ?, trial_blocked = 1 WHERE id = ?",
+                 (to_db(utcnow()), tech_id))
+
+
+def grant_trial(conn, tech_id, days=None, note=""):
+    """Admin override: give (or re-give) a free trial, e.g. when someone had a genuine problem.  -> (ok, message)"""
+    tech = conn.execute("SELECT id, full_name, phone, certificate_number, subscription_plan, subscription_expires "
+                        "FROM technicians WHERE id = ?", (tech_id,)).fetchone()
+    if not tech:
+        return False, "Technician not found."
+    try:
+        n = int(days) if days not in (None, "") else TRIAL_DAYS
+    except (TypeError, ValueError):
+        return False, "Enter the number of trial days."
+    if not 1 <= n <= 365:
+        return False, "A trial must be between 1 and 365 days."
+    now = utcnow()
+    exp = from_db(tech["subscription_expires"])
+    if tech["subscription_plan"] in PLANS and exp and exp > now:
+        return False, "This technician already has an active paid plan. Use Extend instead of granting a trial."
+    new_exp = now + timedelta(days=n)
+    note = (note or "").strip()[:200] or "Free trial granted by admin"
+    conn.execute("UPDATE technicians SET subscription_plan = 'trial', subscription_expires = ?, trial_blocked = 0 WHERE id = ?",
+                 (to_db(new_exp), tech_id))
+    conn.execute(
+        """INSERT INTO subscription_payments (technician_id, technician_name, plan, amount, method, reference, note,
+                                              period_start, period_end, granted_by)
+           VALUES (?,?, 'trial', 0, 'complimentary', '', ?, ?, ?, 'admin')""",
+        (tech_id, tech["full_name"], note, to_db(now), to_db(new_exp)))
+    _insert_claim_lenient(conn, tech_id, trial_identifiers(tech["phone"], tech["certificate_number"]), "admin", note, days=n)
+    return True, f"{n}-day free trial granted for {tech['full_name']}: valid until {fmt_date(to_db(new_exp))}."
+
+
+def key_fingerprint():
+    """Short fingerprint of the secret key: lets the admin console notice if SECRET_KEY changed (which would make every
+    stored hash unmatchable, silently switching trial protection off)."""
+    return hashlib.sha256(b"tc-key-fp|" + _secret_bytes()).hexdigest()[:16]
+
+
+def ensure_trial_key_fp(conn):
+    if not conn.execute("SELECT 1 FROM app_settings WHERE key = 'trial_hash_key_fp'").fetchone():
+        set_setting(conn, "trial_hash_key_fp", key_fingerprint())
+        conn.commit()
+
+
+def trial_key_changed(conn):
+    row = conn.execute("SELECT value FROM app_settings WHERE key = 'trial_hash_key_fp'").fetchone()
+    return bool(row) and row[0] != key_fingerprint()
+
+
+def technician_plan_state(tech, now=None):
+    """Where does this technician stand?  state: trial_active | paid_active | blocked | expired | none"""
+    now = now or utcnow()
+    plan, exp = tech["subscription_plan"], from_db(tech["subscription_expires"])
+    active = bool(plan and exp and exp > now and not tech["is_suspended"])
+    if active:
+        state = "trial_active" if plan == "trial" else "paid_active"
+    elif tech["trial_blocked"]:
+        state = "blocked"
+    elif plan:
+        state = "expired"
+    else:
+        state = "none"
+    return {"state": state, "days_left": days_left(exp, now) if active else None, "plan": plan,
+            "plan_label": PLAN_LABELS.get(plan, ""), "expires": tech["subscription_expires"]}
 
 
 # ── helpers shared by routes ───────────────────────────────────────────────
@@ -771,7 +1000,7 @@ NAV = [
     ("Overview", [("Dashboard", "admin.dashboard", "bar-chart"), ("Revenue", "admin.revenue", "wallet"),
                   ("Unlocks", "admin.unlocks", "lock-open")]),
     ("Users", [("Technicians", "admin.technicians", "wrench"), ("Clients", "admin.clients", "user"),
-               ("Verifications", "admin.verifications", "check-circle")]),
+               ("Verifications", "admin.verifications", "check-circle"), ("Trials", "admin.trials", "sparkles")]),
     ("Finance", [("Transactions", "admin.transactions", "receipt"), ("Subscriptions", "admin.subscriptions", "calendar"),
                  ("Retention Alerts", "admin.retention_alerts", "bell")]),
     ("System", [("Settings", "admin.settings", "settings"), ("Export Data", "admin.export", "download")]),
@@ -802,6 +1031,7 @@ def _inject():
             counts["verifications"] = _one(conn, """SELECT COUNT(*) FROM technicians
                 WHERE COALESCE(verification_status,'Pending Review') = 'Pending Review' AND COALESCE(is_suspended,0)=0""")
             counts["retention_alerts"] = _one(conn, f"SELECT COUNT(*) FROM technicians WHERE {ACTIVE_SQL} AND subscription_expires <= datetime('now','+7 days')")
+            counts["trials"] = _one(conn, _TRIAL_WAITING_SQL)
         finally:
             conn.close()
 
@@ -811,7 +1041,7 @@ def _inject():
         d.update(changes)
         return urlencode({k: v for k, v in d.items() if v not in (None, "")})
 
-    return {"qs": qs, "csrf_token": csrf_token, "NAV": NAV, "nav_counts": counts, "PLANS": PLANS, "PLAN_LABELS": PLAN_LABELS,
+    return {"qs": qs, "TRIAL_DAYS": TRIAL_DAYS, "csrf_token": csrf_token, "NAV": NAV, "nav_counts": counts, "PLANS": PLANS, "PLAN_LABELS": PLAN_LABELS,
             "UNLOCK_PRICE": UNLOCK_PRICE, "STAGE_LABEL": STAGE_LABEL, "PAYMENT_METHODS": PAYMENT_METHODS,
             "admin_path": request.path}
 
@@ -823,6 +1053,11 @@ def _headers(resp):
     resp.headers["Referrer-Policy"] = "no-referrer"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     return resp
+
+
+# Technicians whose free trial was refused (already claimed) and who have no active plan yet
+_TRIAL_WAITING_SQL = ("SELECT COUNT(*) FROM technicians WHERE COALESCE(trial_blocked,0) = 1 AND COALESCE(is_suspended,0) = 0 "
+                      "AND (subscription_expires IS NULL OR subscription_expires <= datetime('now'))")
 
 
 # ── auth ────────────────────────────────────────────────────────────────────
@@ -900,10 +1135,11 @@ def dashboard():
             "ORDER BY subscription_expires ASC LIMIT 6")]
         warn_default_pw = using_default_password(conn)
         last_run = get_setting(conn, "retention_last_run")
+        key_changed = trial_key_changed(conn)
     finally:
         conn.close()
     return render_template("admin/dashboard.html", m=m, series=series, trades=trades, recent=recent,
-                           expiring=expiring, warn_default_pw=warn_default_pw,
+                           expiring=expiring, warn_default_pw=warn_default_pw, key_changed=key_changed,
                            secret_from_env=bool(os.environ.get("SECRET_KEY")), last_run=last_run)
 
 
@@ -1110,8 +1346,9 @@ def tech_subscription(tid):
     conn = get_db()
     try:
         ok, msg = apply_subscription_action(
-            conn, tid, f.get("action"), plan=f.get("plan"), days=f.get("days"), method=f.get("method", "cash"),
-            reference=f.get("reference"), note=f.get("note"), amount=f.get("amount"),
+            conn, tid, f.get("action"), plan=f.get("plan"),
+            days=f.get("trial_days") if f.get("action") == "trial" else f.get("days"), method=f.get("method", "cash"),
+            reference=f.get("reference"), note=f.get("trial_note") if f.get("action") == "trial" else f.get("note"), amount=f.get("amount"),
             record_payment=(f.get("record_payment") == "1"))
         if ok:
             audit(conn, f"subscription_{f.get('action')}", "technician", tid,
@@ -1174,6 +1411,37 @@ def tech_suspend(tid):
     return back("admin.technicians")
 
 
+# ── free-trial ledger ───────────────────────────────────────────────────────
+@bp.route("/trials")
+@admin_required
+def trials():
+    conn = get_db()
+    try:
+        stats = {
+            "claims": _one(conn, "SELECT COUNT(*) FROM trial_claims"),
+            "blocks": _one(conn, "SELECT COUNT(*) FROM trial_blocks"),
+            "waiting": _one(conn, _TRIAL_WAITING_SQL),
+            "review": _one(conn, "SELECT COUNT(*) FROM trial_claims WHERE review_flag = 1"),
+            "active": _one(conn, f"SELECT COUNT(*) FROM technicians WHERE subscription_plan = 'trial' AND {ACTIVE_SQL}"),
+        }
+        blocked = [decorate_technician(r) for r in conn.execute(
+            "SELECT * FROM technicians WHERE COALESCE(trial_blocked,0) = 1 ORDER BY id DESC LIMIT 100")]
+        why = {}
+        for b in conn.execute("SELECT technician_id, matched FROM trial_blocks ORDER BY id"):
+            why[b["technician_id"]] = b["matched"]
+        recent_blocks = conn.execute("""SELECT b.*, t.full_name FROM trial_blocks b
+                                         LEFT JOIN technicians t ON t.id = b.technician_id ORDER BY b.id DESC LIMIT 15""").fetchall()
+        pg = paginate(stats["claims"], request.args.get("page", 1, type=int))
+        claims = conn.execute("""SELECT c.*, t.full_name FROM trial_claims c LEFT JOIN technicians t ON t.id = c.technician_id
+                                  ORDER BY c.id DESC LIMIT ? OFFSET ?""", (pg["per_page"], pg["offset"])).fetchall()
+        key_changed = trial_key_changed(conn)
+        fp_block = get_setting(conn, "trial_fp_block", "0") == "1"
+    finally:
+        conn.close()
+    return render_template("admin/trials.html", stats=stats, blocked=blocked, why=why, recent_blocks=recent_blocks,
+                           claims=claims, pg=pg, key_changed=key_changed, fp_block=fp_block, trial_days=TRIAL_DAYS)
+
+
 # ── verifications queue ─────────────────────────────────────────────────────
 @bp.route("/verifications")
 @admin_required
@@ -1204,7 +1472,7 @@ TX_CTE = """WITH tx AS (
            COALESCE(technician_name, 'All technicians (24h pass)') AS detail, amount, status FROM unlock_ledger
     UNION ALL
     SELECT 'subscription', created_at, technician_name, COALESCE(reference,''),
-           CASE plan WHEN 'trial' THEN '7-Day Trial' WHEN '1-month' THEN '1-Month plan' WHEN '3-month' THEN '3-Month plan' ELSE plan END
+           CASE plan WHEN 'trial' THEN '30-Day Trial' WHEN '1-month' THEN '1-Month plan' WHEN '3-month' THEN '3-Month plan' ELSE plan END
              || ' · ' || method, amount, 'recorded' FROM subscription_payments)"""
 
 
@@ -1367,10 +1635,12 @@ def settings():
         try:
             set_setting(conn, "retention_enabled", "1" if request.form.get("retention_enabled") else "0")
             set_setting(conn, "enforce_expiry", "1" if request.form.get("enforce_expiry") else "0")
+            set_setting(conn, "trial_fp_block", "1" if request.form.get("trial_fp_block") else "0")
             if site_url:
                 set_setting(conn, "site_url", site_url)
             audit(conn, "settings_update", detail=f"retention={'on' if request.form.get('retention_enabled') else 'off'}, "
-                                                  f"enforce_expiry={'on' if request.form.get('enforce_expiry') else 'off'}")
+                                                  f"enforce_expiry={'on' if request.form.get('enforce_expiry') else 'off'}, "
+                                                  f"trial_fp_block={'on' if request.form.get('trial_fp_block') else 'off'}")
             conn.commit()
         finally:
             conn.close()
@@ -1378,14 +1648,15 @@ def settings():
         return redirect(url_for("admin.settings"))
     conn = get_db()
     try:
-        cfg = {k: get_setting(conn, k) for k in ("retention_enabled", "enforce_expiry", "site_url")}
+        cfg = {k: get_setting(conn, k) for k in ("retention_enabled", "enforce_expiry", "trial_fp_block", "site_url")}
         audit_rows = conn.execute("SELECT * FROM admin_audit_log ORDER BY id DESC LIMIT 40").fetchall()
         info = {"technicians": _one(conn, "SELECT COUNT(*) FROM technicians"),
                 "unlocks": _one(conn, "SELECT COUNT(*) FROM unlock_ledger"),
                 "sub_payments": _one(conn, "SELECT COUNT(*) FROM subscription_payments"),
                 "audit_entries": _one(conn, "SELECT COUNT(*) FROM admin_audit_log"),
                 "password_source": _password_source(conn),
-                "default_pw": using_default_password(conn)}
+                "default_pw": using_default_password(conn),
+                "trial_key_changed": trial_key_changed(conn)}
         db_file = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), "")
         info["db_size_kb"] = round(os.path.getsize(db_file) / 1024, 1) if db_file and os.path.exists(db_file) else 0
     finally:
@@ -1394,6 +1665,21 @@ def settings():
     info["mail_problem"] = _deps["mail_problem"]()
     info["secret_from_env"] = bool(os.environ.get("SECRET_KEY"))
     return render_template("admin/settings.html", cfg=cfg, audit_rows=audit_rows, info=info)
+
+
+@bp.route("/settings/trial-key", methods=["POST"])
+@admin_post
+def settings_trial_key():
+    """Accept the current SECRET_KEY as the reference for trial protection (after a deliberate key change)."""
+    conn = get_db()
+    try:
+        set_setting(conn, "trial_hash_key_fp", key_fingerprint())
+        audit(conn, "trial_key_accept", detail="current SECRET_KEY accepted as the trial-hash reference")
+        conn.commit()
+    finally:
+        conn.close()
+    flash("The current SECRET_KEY is now the reference for trial protection. Claims recorded under a previous key can no longer be matched.", "success")
+    return back("admin.settings")
 
 
 @bp.route("/settings/password", methods=["POST"])
@@ -1471,6 +1757,13 @@ def _export_defs():
             f"{TX_CTE} SELECT * FROM tx ORDER BY created_at",
             ["Date (CAT)", "Type", "Party", "Reference", "Detail", "Amount (RWF)", "Status"],
             lambda r: [d(r["created_at"]), r["type"], r["party"], r["reference"], r["detail"], r["amount"], r["status"]]),
+        "trial-claims": ("free-trial-ledger", "Free-trial claims (one-way hashes only: first 12 characters shown)",
+            "SELECT c.*, t.full_name FROM trial_claims c LEFT JOIN technicians t ON t.id = c.technician_id ORDER BY c.id",
+            ["ID", "Technician ID", "Account", "Source", "Trial days", "Needs review", "Note", "Claimed (CAT)",
+             "Phone hash", "Certificate hash", "Device hash"],
+            lambda r: [r["id"], r["technician_id"], r["full_name"] or "(account deleted)", r["source"], r["trial_days"],
+                       "yes" if r["review_flag"] else "no", r["note"] or "", d(r["claimed_at"]),
+                       (r["phone_hash"] or "")[:12], (r["cert_hash"] or "")[:12], (r["device_hash"] or "")[:12]]),
         "retention-alerts": ("retention-email-log", "Reminder emails sent / failed",
             "SELECT r.*, t.full_name FROM retention_alerts r LEFT JOIN technicians t ON t.id = r.technician_id ORDER BY r.id",
             ["ID", "Technician", "Email", "Stage", "Expiry (CAT)", "Status", "Attempts", "Error", "Sent (CAT)"],
@@ -1491,6 +1784,7 @@ def export():
             "unlock-ledger": _one(conn, "SELECT COUNT(*) FROM unlock_ledger"),
             "transactions": _one(conn, "SELECT (SELECT COUNT(*) FROM unlock_ledger) + (SELECT COUNT(*) FROM subscription_payments)"),
             "retention-alerts": _one(conn, "SELECT COUNT(*) FROM retention_alerts"),
+            "trial-claims": _one(conn, "SELECT COUNT(*) FROM trial_claims"),
         }
     finally:
         conn.close()
@@ -1550,10 +1844,12 @@ def start_scheduler(first_delay=45, interval=3600):
 
 
 def init_app(app, db, mailer, mail_ready, mail_problem=None):
-    _deps.update({"db": db, "mailer": mailer, "mail_ready": mail_ready, "mail_problem": mail_problem or (lambda: None)})
+    _deps.update({"db": db, "mailer": mailer, "mail_ready": mail_ready, "mail_problem": mail_problem or (lambda: None),
+                  "secret_key": lambda: app.secret_key})
     conn = db()
     try:
-        ensure_schema(conn)
+        ensure_schema(conn)          # (also back-fills the trial ledger for existing accounts, once)
+        ensure_trial_key_fp(conn)
     finally:
         conn.close()
     app.register_blueprint(bp)

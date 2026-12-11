@@ -25,8 +25,8 @@
       How We Use Cookies
     </h2>
     <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 16px;">
-      We use <strong>essential session cookies only</strong>. These are temporary cookies stored in your browser
-      during your visit and automatically deleted when your browser session ends (unless otherwise noted below).
+      {% if lang == 'fr' %}Nous utilisons <strong>uniquement des cookies essentiels</strong>. La plupart sont des cookies temporaires, stockés dans votre navigateur pendant votre visite et supprimés automatiquement à la fin de la session ; un cookie de prévention de la fraude dure plus longtemps (voir le tableau ci-dessous).{% else %}We use <strong>essential cookies only</strong>. Most are temporary cookies stored in your browser
+      during your visit and automatically deleted when your browser session ends; one fraud-prevention cookie lasts longer (see the table below).{% endif %}
       They are required for the platform to function correctly and cannot be disabled without breaking core features.
     </p>
 
@@ -52,6 +52,11 @@
         <p style="font-size:0.82rem;color:#475569;margin:0;">Browser session</p>
         <p style="font-size:0.82rem;color:#475569;margin:0;">Remembers your preferred language (English or French) so you do not have to reselect it on every page.</p>
       </div>
+      <div style="padding:14px 16px;border-bottom:1px solid #f1f5f9;display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:12px;align-items:start;">
+        <p style="font-size:0.82rem;font-family:monospace;color:#2563EB;margin:0;">tc_device</p>
+        <p style="font-size:0.82rem;color:#475569;margin:0;">{% if lang == 'fr' %}Jusqu'à 2 ans{% else %}Up to 2 years{% endif %}</p>
+        <p style="font-size:0.82rem;color:#475569;margin:0;">{% if lang == 'fr' %}Cookie HttpOnly de première partie, défini uniquement sur les pages d'inscription. Contient un jeton aléatoire dont seule une empreinte à sens unique est conservée, utilisée uniquement pour appliquer la règle de l'essai gratuit unique. Jamais utilisé pour la publicité ni le suivi.{% else %}First-party HttpOnly cookie, set only on the registration pages. It holds a random token of which only a one-way hash is kept, used solely to enforce the one-free-trial rule. Never used for advertising or tracking.{% endif %}</p>
+      </div>
       <div style="padding:14px 16px;display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:12px;align-items:start;">
         <p style="font-size:0.82rem;font-family:monospace;color:#2563EB;margin:0;">is_admin</p>
         <p style="font-size:0.82rem;color:#475569;margin:0;">Browser session</p>
@@ -67,12 +72,12 @@
       What We Do NOT Use
     </h2>
     <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:18px 22px;border-left:4px solid #10B981;">
-      <p style="color:#065f46;font-weight:700;font-size:0.88rem;margin:0 0 10px;">{{ icon('lock', 'ic-t') }}No tracking. No advertising. No third parties.</p>
+      <p style="color:#065f46;font-weight:700;font-size:0.88rem;margin:0 0 10px;">{{ icon('lock', 'ic-t') }}{% if lang == 'fr' %}Pas de publicité. Pas d'analyse d'audience. Pas de tiers.{% else %}No advertising. No analytics. No third parties.{% endif %}</p>
       <ul style="color:#047857;font-size:0.85rem;line-height:1.9;padding-left:18px;margin:0;">
         <li><strong>No advertising cookies</strong> — We do not serve ads and do not allow ad networks to place cookies on your device.</li>
         <li><strong>No third-party analytics</strong> — We do not use Google Analytics, Facebook Pixel, or any similar tracking tools that monitor your behaviour across other websites.</li>
         <li><strong>No cross-site tracking</strong> — Our cookies are strictly first-party and are limited to this platform only.</li>
-        <li><strong>No persistent fingerprinting</strong> — We do not use device fingerprinting or any other technique to identify you beyond the session.</li>
+        <li>{% if lang == 'fr' %}<strong>Aucun suivi par empreinte numérique</strong> — Nous n'utilisons pas d'empreinte d'appareil pour la publicité, l'analyse d'audience ou pour vous suivre sur d'autres sites. Uniquement lors de l'inscription d'un technicien, nous calculons des empreintes à sens unique d'un jeton d'appareil et de caractéristiques de base du navigateur, dans le seul but de faire respecter la règle de l'essai gratuit unique (voir la Politique de confidentialité, section 2.5).{% else %}<strong>No tracking fingerprints</strong> — We do not use device fingerprints for advertising, analytics, or to follow you across other websites. During technician registration only, we compute one-way hashes of a device token and basic browser characteristics, solely to enforce the one-free-trial rule (see the Privacy Policy, section 2.5).{% endif %}</li>
       </ul>
     </div>
   </div>

@@ -1,0 +1,54 @@
+{% extends 'admin/_layout.html' %}
+{% from 'admin/_macros.html' import stat, plan_badge, pager with context %}
+{% block title %}Free Trials{% endblock %}
+{% block heading %}Free Trials{% endblock %}
+{% block subheading %}One {{ trial_days }}-day trial per technician, phone number, certificate and device. Only one-way hashes are stored.{% endblock %}
+{% block actions %}<a class="btn ghost sm" href="{{ url_for('admin.export_csv', kind='trial-claims') }}">{{ icon('download','ic-sm') }} Export ledger</a>{% endblock %}
+{% block content %}
+{% if key_changed %}<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>SECRET_KEY has changed.</strong> Earlier claims cannot be matched until the original key is restored (or accepted in Settings).</div><a class="btn danger sm" href="{{ url_for('admin.settings') }}">Open settings</a></div>{% endif %}
+<div class="grid g4">
+  {{ stat('Trials claimed', stats.claims, 'All time, including deleted accounts', 'sparkles', 'blue') }}
+  {{ stat('Active trials now', stats.active, trial_days ~ '-day trials running', 'user-check', 'green') }}
+  {{ stat('Sign-ups refused a trial', stats.blocks, 'Attempts to claim a second trial', 'ban', 'red') }}
+  {{ stat('Waiting for a paid plan', stats.waiting, 'Hidden from search until they pay', 'hourglass', 'amber') }}
+</div>
+<div class="banner info" style="margin-top:16px">{{ icon('shield-check','ic-lg') }}
+  <div class="grow"><strong>How it works.</strong> A phone number, certificate number or device cookie that already claimed a trial is refused a second one, even after the old account was deleted.
+  A matching browser fingerprint alone is only <em>flagged for review</em> ({{ stats.review }} flagged){% if fp_block %}, but strict mode is ON, so it also refuses the trial{% endif %}.</div></div>
+
+<div class="panel"><div class="panel-h"><h2>Technicians refused a trial</h2><span class="sub">Grant a trial if someone had a genuine problem, or activate a paid plan from the Technicians page</span></div>
+  <div class="tbl-wrap"><table><thead><tr><th>Technician</th><th>Contact</th><th>Refused because of</th><th>Status</th><th></th></tr></thead><tbody>
+  {% set words = {'phone': 'phone number', 'certificate': 'certificate number', 'device': 'device', 'fingerprint': 'browser fingerprint'} %}
+  {% for t in blocked %}<tr><td><strong>{{ t.full_name }}</strong><div class="muted">{{ t.skill_category }} · registered {{ t.created_at|cat_date }}</div></td>
+    <td>{{ t.phone }}<div class="muted">{{ t.email }}</div></td>
+    <td>{% for m in (why.get(t.id, '') or '').split(',') if m %}<span class="badge amber">{{ words.get(m, m) }}</span> {% else %}<span class="muted">—</span>{% endfor %}</td>
+    <td>{{ plan_badge(t) }}{% if t.sub_state == 'active' %}<div class="muted" style="margin-top:4px">until {{ t.subscription_expires|cat_date }}</div>{% endif %}</td>
+    <td class="right-al"><div class="actions" style="justify-content:flex-end">
+      <button class="btn success sm" data-sub data-id="{{ t.id }}" data-name="{{ t.full_name }}" data-plan="{{ t.plan_label }}" data-pref="trial">{{ icon('sparkles','ic-sm') }} Grant trial</button>
+      <button class="btn ghost sm" data-sub data-id="{{ t.id }}" data-name="{{ t.full_name }}" data-plan="{{ t.plan_label }}" data-pref="grant">{{ icon('wallet','ic-sm') }} Activate plan</button></div></td></tr>
+  {% else %}<tr><td colspan="5" class="empty">Nobody has been refused a trial.</td></tr>{% endfor %}</tbody></table></div></div>
+
+<div class="grid g2" style="align-items:start">
+  <div class="panel"><div class="panel-h"><h2>Recent refused attempts</h2><span class="sub">Latest 15</span></div>
+    <div class="tbl-wrap"><table><thead><tr><th>When (CAT)</th><th>Account</th><th>Matched</th></tr></thead><tbody>
+    {% for b in recent_blocks %}<tr><td class="nowrap">{{ b.created_at|cat_dt }}</td><td>{{ b.full_name or '(account deleted)' }}</td>
+      <td>{% for m in (b.matched or '').split(',') if m %}<span class="badge amber">{{ words.get(m, m) }}</span> {% endfor %}</td></tr>
+    {% else %}<tr><td colspan="3" class="empty">None yet.</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="panel"><div class="panel-h"><h2>What is stored</h2></div><div class="panel-b">
+    <p class="muted" style="font-size:.86rem;line-height:1.6">For every claimed trial the ledger keeps <strong>keyed SHA-256 digests</strong> (HMAC with your SECRET_KEY) of the normalised phone number,
+    certificate number, device cookie and browser fingerprint. The digests cannot be turned back into the original values, and they stay after an account is deleted so a second trial cannot be claimed.
+    Below, only the first 8 characters of each digest are shown.</p></div></div>
+</div>
+
+<div class="panel"><div class="panel-h"><h2>Trial ledger</h2><span class="sub">Every claimed trial, newest first</span></div>
+  <div class="tbl-wrap"><table><thead><tr><th>Claimed (CAT)</th><th>Account</th><th>Source</th><th class="right-al">Days</th><th>Recorded identifiers</th><th>Review</th></tr></thead><tbody>
+  {% for c in claims %}<tr><td class="nowrap">{{ c.claimed_at|cat_dt }}</td><td>{{ c.full_name or '(account deleted)' }}</td>
+    <td><span class="badge {{ 'blue' if c.source == 'registration' else ('amber' if c.source == 'admin' else 'slate') }}">{{ c.source }}</span></td><td class="right-al">{{ c.trial_days or '—' }}</td>
+    <td><div class="chips">
+      {% if c.phone_hash %}<div class="chip"><span>phone</span><span class="mono">{{ c.phone_hash[:8] }}</span></div>{% endif %}
+      {% if c.cert_hash %}<div class="chip"><span>certificate</span><span class="mono">{{ c.cert_hash[:8] }}</span></div>{% endif %}
+      {% if c.device_hash %}<div class="chip"><span>device</span><span class="mono">{{ c.device_hash[:8] }}</span></div>{% endif %}</div></td>
+    <td>{% if c.review_flag %}<span class="badge amber" title="{{ c.note }}">Review: fingerprint match</span>{% else %}<span class="muted">—</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="empty">No trials have been claimed yet.</td></tr>{% endfor %}</tbody></table></div>{{ pager(pg) }}</div>
+{% include 'admin/_tech_modals.html' %}
+{% endblock %}

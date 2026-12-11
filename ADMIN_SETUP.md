@@ -25,7 +25,7 @@ Admin console: `https://<your-site>/admin`  (local: `http://127.0.0.1:5001/admin
 
 ## 3. What happens on first start
 * New database tables/columns are created automatically (nothing to run by hand).
-* Existing technicians get a 7-day trial counted from their sign-up date.
+* Existing technicians with no plan get a free trial of 30 days counted from their sign-up date (see `TRIAL_SETUP.md`).
 * Certificates saved under `static/uploads/certificates/` are moved to a private folder.
 * Every user is signed out once (the session key changed).
 * The reminder check runs about 45 seconds after start, then hourly.

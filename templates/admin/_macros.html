@@ -5,7 +5,7 @@
   <div><div class="stat-label">{{ label }}</div><div class="stat-value">{{ value }}</div>{% if sub %}<div class="stat-sub">{{ sub }}</div>{% endif %}</div></div>
 {% endmacro %}
 
-{% macro plan_badge(t) %}{% if t.sub_state == 'suspended' %}<span class="badge red">Suspended</span>{% elif t.sub_state == 'none' %}<span class="badge slate">No plan</span>{% else %}<span class="badge {% if t.sub_state == 'expired' %}red{% elif t.subscription_plan == '3-month' %}green{% elif t.subscription_plan == '1-month' %}blue{% else %}amber{% endif %}">{{ t.plan_label }}{% if t.sub_state == 'expired' %} · expired{% endif %}</span>{% endif %}{% endmacro %}
+{% macro plan_badge(t) %}{% if t.sub_state == 'suspended' %}<span class="badge red">Suspended</span>{% elif t.trial_blocked and t.sub_state in ('none', 'expired') %}<span class="badge red">Trial already claimed</span>{% elif t.sub_state == 'none' %}<span class="badge slate">No plan</span>{% else %}<span class="badge {% if t.sub_state == 'expired' %}red{% elif t.subscription_plan == '3-month' %}green{% elif t.subscription_plan == '1-month' %}blue{% else %}amber{% endif %}">{{ t.plan_label }}{% if t.sub_state == 'expired' %} · expired{% endif %}</span>{% endif %}{% endmacro %}
 
 {% macro verify_badge(status) %}{% if status == 'Verified' %}<span class="badge green">{{ icon('shield-check','ic-sm') }} Verified</span>{% elif status == 'Rejected' %}<span class="badge red">Rejected</span>{% else %}<span class="badge amber">{{ icon('hourglass','ic-sm') }} Pending</span>{% endif %}{% endmacro %}
 

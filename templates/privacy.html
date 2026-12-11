@@ -119,6 +119,7 @@
       <li>Your profile is immediately removed from public search results.</li>
       <li>All uploaded certificate and photo files are permanently erased from our servers.</li>
       <li>Your personal data (name, phone, email) is purged from our database.</li>
+      <li>{% if lang == 'fr' %}La seule chose que nous conservons est un ensemble d'empreintes cryptographiques à sens unique (section 2.5), nécessaires pour empêcher un second essai gratuit. Elles ne permettent pas de retrouver votre numéro de téléphone, votre numéro de certificat ni votre appareil.{% else %}The only thing we keep is a set of one-way cryptographic hashes (section 2.5), needed to prevent a second free trial. They cannot be turned back into your phone number, certificate number or device.{% endif %}</li>
       <li>This action is irreversible and complies with <strong>Rwandan Data Protection and Privacy Law (Law No. 058/2021)</strong>.</li>
     </ul>
     <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:14px 18px;">
@@ -127,6 +128,35 @@
         or contact us at <a href="mailto:{{ support_email }}" style="color:#2563EB;">{{ support_email }}</a>.
       </p>
     </div>
+  </div>
+
+  <!-- Section 2.5 -->
+  <div style="margin-bottom:28px;">
+    <h2 style="color:#2563EB;font-size:1.05rem;margin:0 0 10px;display:flex;align-items:center;gap:8px;">
+      <span style="background:#2563EB;color:white;font-size:0.72rem;padding:2px 8px;border-radius:4px;">2.5</span>
+      {% if lang == 'fr' %}Prévention des abus de l'essai gratuit (empreintes cryptographiques){% else %}Free-Trial Abuse Prevention (Cryptographic Hashes){% endif %}
+    </h2>
+    {% if lang == 'fr' %}
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;">Pour que l'essai gratuit de {{ trial_days }} jours reste équitable, chaque technicien ne peut en bénéficier qu'<strong>une seule fois</strong>. Lors de l'inscription, nous calculons et conservons des <strong>empreintes cryptographiques à sens unique</strong> des éléments suivants, uniquement pour reconnaître une demande d'essai répétée :</p>
+    <ul style="color:#475569;font-size:0.88rem;line-height:1.9;padding-left:20px;margin:0 0 14px;">
+      <li>votre numéro de téléphone normalisé ;</li>
+      <li>votre numéro de certificat TVET / NESA-RTB-HEC normalisé ;</li>
+      <li>un identifiant d'appareil : un jeton aléatoire conservé dans un cookie propre à notre site nommé <code>tc_device</code> (jusqu'à 2 ans) et une empreinte de caractéristiques de base du navigateur (type de navigateur, langue, taille d'écran et fuseau horaire).</li>
+    </ul>
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:14px 18px;margin-bottom:12px;"><p style="color:#1e3a8a;font-size:0.84rem;line-height:1.7;margin:0;"><strong>Fonctionnement.</strong> Chaque valeur est transformée avec <strong>HMAC-SHA-256</strong> à l'aide d'une clé secrète conservée séparément de la base de données. Nous ne stockons pas le numéro de téléphone, le numéro de certificat ni l'identifiant d'appareil d'origine dans ce registre, et les empreintes ne peuvent pas être reconverties sans cette clé secrète. Elles ne servent jamais à la publicité, à l'analyse d'audience ni au suivi sur d'autres sites, et ne sont ni vendues ni partagées.</p></div>
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;"><strong>Conservation.</strong> Les empreintes sont conservées après la suppression d'un compte, car sinon la suppression d'un compte annulerait la règle de l'essai unique. Elles servent uniquement à prévenir les abus de l'essai gratuit.</p>
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;"><strong>Vos choix.</strong> Une empreinte correspondante ne vous empêche jamais d'utiliser la plateforme : elle signifie seulement qu'aucun second essai gratuit n'est accordé et qu'un forfait payant est nécessaire pour être visible. Si vous pensez qu'il s'agit d'une erreur, écrivez à <a href="mailto:{{ support_email }}" style="color:#2563EB;">{{ support_email }}</a>. Effacer vos cookies n'annule pas la règle, car votre numéro de téléphone et votre numéro de certificat sont également vérifiés.</p>
+    {% else %}
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;">To keep the {{ trial_days }}-day free trial fair, every technician can claim it only <strong>once</strong>. When you register, we compute and store <strong>one-way cryptographic hashes</strong> of the following, solely to recognise a repeated trial request:</p>
+    <ul style="color:#475569;font-size:0.88rem;line-height:1.9;padding-left:20px;margin:0 0 14px;">
+      <li>your normalised phone number;</li>
+      <li>your normalised TVET / NESA-RTB-HEC certificate number;</li>
+      <li>a device identifier: a random token kept in a first-party cookie called <code>tc_device</code> (up to 2 years) and a fingerprint of basic browser characteristics (browser type, language, screen size and time zone).</li>
+    </ul>
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:14px 18px;margin-bottom:12px;"><p style="color:#1e3a8a;font-size:0.84rem;line-height:1.7;margin:0;"><strong>How the hashing works.</strong> Each value is converted with <strong>HMAC-SHA-256</strong> using a secret key that is kept separately from the database. We do not store the original phone number, certificate number or device identifier in this ledger, and the hashes cannot be turned back into them without that secret key. They are never used for advertising, analytics or tracking you on other websites, and are never sold or shared.</p></div>
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;"><strong>Retention.</strong> The hashes are kept after an account is deleted, because otherwise deleting an account would reset the one-trial rule. They are used only to prevent abuse of the free trial.</p>
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;"><strong>Your choices.</strong> A matching hash never stops you from using the platform: it only means no second free trial is granted and a paid plan is needed to be listed. If you believe it is a mistake, contact <a href="mailto:{{ support_email }}" style="color:#2563EB;">{{ support_email }}</a>. Clearing your cookies does not reset the rule, because your phone number and certificate number are also checked.</p>
+    {% endif %}
   </div>
 
   <div style="background:#f8fafc;border-radius:10px;padding:18px 22px;border:1px solid #e2e8f0;">

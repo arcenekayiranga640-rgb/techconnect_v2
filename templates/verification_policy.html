@@ -108,6 +108,14 @@
     </div>
   </div>
 
+  <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:14px 18px;margin-bottom:12px;">
+    {% if lang == 'fr' %}
+    <p style="color:#1e3a8a;font-size:0.84rem;line-height:1.7;margin:0;"><strong>Numéro de certificat et règle de l'essai unique.</strong> Votre numéro de certificat est aussi transformé en empreinte cryptographique à sens unique (HMAC-SHA-256) afin que l'essai gratuit de {{ trial_days }} jours ne soit utilisé qu'une seule fois. Voir la Politique de confidentialité, section 2.5.</p>
+    {% else %}
+    <p style="color:#1e3a8a;font-size:0.84rem;line-height:1.7;margin:0;"><strong>Certificate numbers and the one-trial rule.</strong> Your certificate number is also converted into a one-way cryptographic hash (HMAC-SHA-256) so that the {{ trial_days }}-day free trial is claimed only once. See the Privacy Policy, section 2.5.</p>
+    {% endif %}
+  </div>
+
   <div style="background:#f8fafc;border-radius:10px;padding:18px 22px;border:1px solid #e2e8f0;">
     <p style="color:#0F172A;font-weight:700;font-size:0.88rem;margin:0 0 6px;">Questions about verification?</p>
     <p style="color:#64748b;font-size:0.83rem;margin:0;">Contact us at <a href="mailto:{{ support_email }}" style="color:#2563EB;">{{ support_email }}</a> or <a href="https://wa.me/250794419258" style="color:#10B981;font-weight:600;">WhatsApp</a>.</p>

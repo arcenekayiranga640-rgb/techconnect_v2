@@ -128,6 +128,7 @@ dialog.dlg form{padding:22px 24px}
             {{ icon(ico) }}<span>{{ label }}</span>
             {% if ep == 'admin.verifications' and nav_counts.verifications %}<em class="count">{{ nav_counts.verifications }}</em>{% endif %}
             {% if ep == 'admin.retention_alerts' and nav_counts.retention_alerts %}<em class="count warn">{{ nav_counts.retention_alerts }}</em>{% endif %}
+            {% if ep == 'admin.trials' and nav_counts.trials %}<em class="count warn">{{ nav_counts.trials }}</em>{% endif %}
           </a>
         {% endfor %}
       {% endfor %}

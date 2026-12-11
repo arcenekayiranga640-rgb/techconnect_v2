@@ -68,6 +68,19 @@ input:checked + .toggle-slider:before{transform:translateX(20px);}
 </style>
 
 <div class="profile-page">
+{% if plan and plan.state in ('trial_active', 'blocked', 'expired', 'none') %}
+  {% set dl = plan.days_left %}
+  {% set left = (t.sp_day_left.format(n=dl) if dl == 1 else t.sp_days_left.format(n=dl)) if dl else '' %}
+  <div style="border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;
+              {% if plan.state == 'trial_active' %}background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;{% elif plan.state == 'blocked' %}background:#fef2f2;border:1px solid #fecaca;color:#991b1b;{% else %}background:#fffbeb;border:1px solid #fde68a;color:#92400e;{% endif %}">
+    <span style="font-size:0.86rem;font-weight:600;line-height:1.5;">
+      {% if plan.state == 'trial_active' %}{{ icon('alarm-clock', 'ic-t') }}{{ t.plan_banner_trial.format(left=left) }}
+      {% elif plan.state == 'blocked' %}{{ icon('alert-triangle', 'ic-t') }}{{ t.plan_banner_blocked }}
+      {% else %}{{ icon('clock', 'ic-t') }}{{ t.plan_banner_expired }}{% endif %}
+    </span>
+    <a href="{{ url_for('select_plan') }}" style="background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:0.8rem;padding:8px 16px;border-radius:8px;white-space:nowrap;">{{ t.plan_banner_cta }}</a>
+  </div>
+{% endif %}
   <div class="profile-card">
     <div class="profile-banner">
       <p class="profile-banner-title">My Profile</p>

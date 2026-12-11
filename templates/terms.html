@@ -128,6 +128,31 @@
     </div>
   </div>
 
+  <!-- Free trial & one-trial rule -->
+  <div style="margin-bottom:28px;">
+    <h2 style="color:#2563EB;font-size:1.05rem;margin:0 0 10px;display:flex;align-items:center;gap:8px;">
+      <span style="background:#2563EB;color:white;font-size:0.72rem;padding:2px 8px;border-radius:4px;">1.5</span>
+      {% if lang == 'fr' %}Essai gratuit et règle de l'essai unique{% else %}Free Trial &amp; One-Trial Rule{% endif %}
+    </h2>
+    {% if lang == 'fr' %}
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;">Les nouveaux techniciens bénéficient d'un <strong>essai gratuit de {{ trial_days }} jours (1 mois)</strong> lors de leur inscription. Cet essai est offert <strong>une seule fois par technicien</strong>. Il ne peut pas être répété en s'inscrivant de nouveau avec le même numéro de téléphone, le même certificat TVET / NESA-RTB-HEC ou le même appareil, y compris après la suppression d'un compte.</p>
+    <ul style="color:#475569;font-size:0.88rem;line-height:1.9;padding-left:20px;margin:0 0 14px;">
+      <li>Pour appliquer cette règle, nous conservons des empreintes cryptographiques à sens unique du numéro de téléphone, du numéro de certificat et de l'appareil utilisés lors de l'inscription (voir la Politique de confidentialité, section 2.5).</li>
+      <li>Si un second essai gratuit est demandé, il n'est pas accordé. Le compte peut tout de même être créé, mais le profil reste masqué aux clients tant qu'un forfait payant n'est pas actif : 1 mois (3 000 RWF) ou 3 mois (7 000 RWF).</li>
+      <li>Si vous pensez qu'un essai a été refusé par erreur (par exemple, un numéro de téléphone qui vous a été réattribué), écrivez-nous à <a href="mailto:{{ support_email }}" style="color:#2563EB;">{{ support_email }}</a> et nous examinerons votre demande.</li>
+      <li>Tenter d'obtenir des essais gratuits supplémentaires avec des identifiants faux ou empruntés constitue une violation des présentes Conditions et peut entraîner la suspension du compte.</li>
+    </ul>
+    {% else %}
+    <p style="color:#475569;font-size:0.88rem;line-height:1.8;margin:0 0 12px;">New technicians receive a <strong>{{ trial_days }}-day (1-month) free trial</strong> when they register. The trial is offered <strong>once per technician</strong>. It cannot be repeated by registering again with the same phone number, the same TVET / NESA-RTB-HEC certificate, or the same device, including after an account has been deleted.</p>
+    <ul style="color:#475569;font-size:0.88rem;line-height:1.9;padding-left:20px;margin:0 0 14px;">
+      <li>To enforce this rule we keep one-way cryptographic hashes of the phone number, certificate number and device used at registration (see the Privacy Policy, section 2.5).</li>
+      <li>If a second free trial is requested it is not granted. The account can still be created, but the profile stays hidden from clients until a paid plan is active: 1-Month (3,000 RWF) or 3-Month (7,000 RWF).</li>
+      <li>If you believe a trial was refused by mistake (for example, a phone number that was re-assigned to you), write to <a href="mailto:{{ support_email }}" style="color:#2563EB;">{{ support_email }}</a> and we will review it.</li>
+      <li>Trying to obtain additional free trials with false or borrowed identifiers is a breach of these Terms and may lead to suspension of the account.</li>
+    </ul>
+    {% endif %}
+  </div>
+
   <!-- Contact -->
   <div style="background:#f8fafc;border-radius:10px;padding:18px 22px;border:1px solid #e2e8f0;">
     <p style="color:#0F172A;font-weight:700;font-size:0.88rem;margin:0 0 6px;">Questions about these terms?</p>
