@@ -81,6 +81,12 @@ input:checked + .toggle-slider:before{transform:translateX(20px);}
     <a href="{{ url_for('select_plan') }}" style="background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:0.8rem;padding:8px 16px;border-radius:8px;white-space:nowrap;">{{ t.plan_banner_cta }}</a>
   </div>
 {% endif %}
+{% if pending_payment %}
+  <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:12px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+    <span style="font-size:0.86rem;font-weight:600;">{{ icon('smartphone', 'ic-t') }}{{ t.momo_pending_banner }}</span>
+    <a href="{{ url_for('momo_status', ref=pending_payment.reference_id) }}" style="background:#2563eb;color:#fff;text-decoration:none;font-weight:700;font-size:0.8rem;padding:8px 16px;border-radius:8px;white-space:nowrap;">{{ t.momo_pending_banner_btn }}</a>
+  </div>
+{% endif %}
   <div class="profile-card">
     <div class="profile-banner">
       <p class="profile-banner-title">My Profile</p>
@@ -171,6 +177,22 @@ input:checked + .toggle-slider:before{transform:translateX(20px);}
   </div>
 
   <!-- Reviews -->
+  <div class="section-card">
+    <h2 class="section-heading">{{ icon('wallet', 'ic-t') }}{{ t.momo_payments_title }}</h2>
+    {% if payments %}
+    <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+      <thead><tr style="text-align:left;color:#94a3b8;font-size:0.7rem;text-transform:uppercase;letter-spacing:0.5px;"><th style="padding:6px 8px;">{{ t.momo_col_date }}</th><th style="padding:6px 8px;">{{ t.momo_col_for }}</th><th style="padding:6px 8px;">{{ t.momo_col_amount }}</th><th style="padding:6px 8px;">{{ t.momo_col_status }}</th></tr></thead>
+      <tbody>
+      {% for p in payments %}<tr style="border-top:1px solid #f1f5f9;">
+        <td style="padding:9px 8px;white-space:nowrap;color:#64748b;">{{ p.created_at[:10] }}</td>
+        <td style="padding:9px 8px;">{{ t['momo_purpose_' ~ p.purpose] }}{% if p.plan_code %}: {{ p.plan_code }}{% endif %}{% if p.env != 'production' %} <span style="background:#fef3c7;color:#92400e;font-size:0.66rem;font-weight:700;padding:1px 6px;border-radius:99px;">TEST</span>{% endif %}</td>
+        <td style="padding:9px 8px;white-space:nowrap;">{{ '{:,}'.format(p.amount_rwf) }} RWF</td>
+        <td style="padding:9px 8px;"><span style="font-size:0.72rem;font-weight:700;padding:2px 9px;border-radius:99px;{% if p.status == 'successful' %}background:#d1fae5;color:#065f46;{% elif p.status == 'pending' %}background:#dbeafe;color:#1e40af;{% elif p.status == 'expired' %}background:#fef3c7;color:#92400e;{% else %}background:#fee2e2;color:#991b1b;{% endif %}">{{ t['momo_st_' ~ p.status] }}</span>
+          {% if p.status == 'pending' %}<a href="{{ url_for('momo_status', ref=p.reference_id) }}" style="font-size:0.74rem;margin-left:6px;color:#2563eb;">{{ t.momo_pending_banner_btn }}</a>{% endif %}</td></tr>{% endfor %}
+      </tbody></table></div>
+    {% else %}<p style="color:#94a3b8;font-size:0.86rem;margin:0;">{{ t.momo_payments_empty }}</p>{% endif %}
+  </div>
+
   {% if reviews %}
   <div class="section-card">
     <h2 class="section-heading">{{ icon('star', 'ic-t') }}Client Reviews ({{ reviews|length }})</h2>

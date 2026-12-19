@@ -20,6 +20,8 @@ Admin console: `https://<your-site>/admin`  (local: `http://127.0.0.1:5001/admin
 | `ADMIN_PASSWORD` | Your admin password (the built-in default is public). Passwords changed inside the portal live in the database, which Render's free tier erases on restart, so the variable is the durable one. |
 | `MAIL_PASSWORD` | Gmail App Password (16 characters). The old one is in your Git history: **create a new one and revoke the old one.** Full e-mail instructions, including Render's free-plan SMTP block: see `EMAIL_SETUP.md`. |
 | `SITE_URL` (optional) | Used in reminder-email links |
+| `MOMO_*` (optional) | Automated MTN Mobile Money payments. Full guide, sandbox tests and go-live checklist: see `MOMO_SETUP.md`. |
+| `TECHCONNECT_DB_PATH` (needed for real money) | Path of the database on a persistent disk, e.g. `/var/data/techconnect.db`. See `MOMO_SETUP.md`, section 6. |
 
 `requirements.txt` must contain: `Flask`, `gunicorn` (plus what you already have: `requests`, `beautifulsoup4`, `Pillow`). `Flask-Mail` is no longer needed.
 

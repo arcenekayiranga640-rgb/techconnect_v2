@@ -1,0 +1,50 @@
+{% extends 'admin/_layout.html' %}
+{% from 'admin/_macros.html' import stat, csrf, pager with context %}
+{% block title %}MoMo Payments{% endblock %}
+{% block heading %}MTN MoMo Payments{% endblock %}
+{% block subheading %}Automated subscription and contact-access payments · every attempt and its outcome{% endblock %}
+{% block actions %}
+<form method="post" action="{{ url_for('admin.payments_test_connection') }}">{{ csrf() }}<button class="btn ghost sm" type="submit">{{ icon('activity','ic-sm') }} Test connection</button></form>
+<form method="post" action="{{ url_for('admin.payments_reconcile') }}">{{ csrf() }}<button class="btn primary sm" type="submit" {{ 'disabled' if not cfg.enabled }}>{{ icon('rotate-cw','ic-sm') }} Check pending with MTN</button></form>
+<a class="btn ghost sm" href="{{ url_for('admin.export_csv', kind='momo-payments') }}">{{ icon('download','ic-sm') }} Export CSV</a>
+{% endblock %}
+{% block content %}
+{% if not cfg.enabled %}
+<div class="banner warn">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>MoMo is not configured, so customers see the manual payment instructions.</strong> {{ cfg.problems|join('; ') }}.</div><a class="btn ghost sm" href="{{ url_for('admin.settings') }}">Open settings</a></div>
+{% elif cfg.sandbox %}
+<div class="banner info">{{ icon('info','ic-lg') }}<div class="grow"><strong>SANDBOX mode.</strong> Test payments unlock access and plans so you can try the whole flow, but they record <strong>0 RWF</strong>, so they never touch your revenue figures. No real money moves. Currency sent to MTN: <strong>{{ cfg.currency }}</strong>.</div></div>
+{% else %}
+<div class="banner" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;">{{ icon('shield-check','ic-lg') }}<div class="grow"><strong>LIVE mode.</strong> Real MTN Mobile Money payments in {{ cfg.currency }}.</div></div>
+{% endif %}
+{% if stats.unapplied %}<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>{{ stats.unapplied }} payment(s) confirmed by MTN have not been applied yet.</strong> Press “Check pending with MTN”; they are also retried automatically every minute.</div></div>{% endif %}
+<div class="grid g4">
+  {{ stat('Pending', stats.pending, 'Waiting for the customer to approve', 'hourglass', 'amber') }}
+  {{ stat('Successful', stats.successful, stats.live_rwf|rwf ~ ' RWF collected live · ' ~ stats.sandbox_ok ~ ' sandbox', 'check-circle', 'green') }}
+  {{ stat('Failed', stats.failed, 'Declined, rejected or not received', 'x-circle', 'red') }}
+  {{ stat('Expired', stats.expired, 'Not approved in time (still re-checked for 24 h)', 'clock', 'slate') }}
+</div>
+<div class="panel" style="margin-top:18px">
+  <form class="filters" method="get">
+    <div class="field grow"><label class="lbl">Search</label><input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Reference, phone, technician or MTN transaction"></div>
+    <div class="field"><label class="lbl">Status</label><select name="status">{% for v, l in [('all','All'),('pending','Pending'),('successful','Successful'),('failed','Failed'),('expired','Expired')] %}<option value="{{ v }}" {{ 'selected' if status == v }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label class="lbl">Purpose</label><select name="purpose">{% for v, l in [('all','All'),('subscription','Subscription'),('technician_access','Contact access')] %}<option value="{{ v }}" {{ 'selected' if purpose == v }}>{{ l }}</option>{% endfor %}</select></div>
+    <button class="btn primary" type="submit">{{ icon('filter','ic-sm') }} Filter</button><a class="btn ghost" href="{{ url_for('admin.payments') }}">Reset</a>
+  </form>
+  <div class="tbl-wrap"><table><thead><tr><th>Created (CAT)</th><th>For</th><th class="right-al">Amount</th><th>Phone</th><th>Status</th><th>Outcome</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr class="{{ 'warn' if r.status == 'pending' }}">
+    <td class="nowrap">{{ r.created_at|cat_dt }}<div class="mono muted" title="{{ r.reference_id }}">{{ r.reference_id[:8] }}</div></td>
+    <td>{% if r.purpose == 'subscription' %}<span class="badge blue">Subscription</span> <strong>{{ r.payer_name or '(deleted)' }}</strong><div class="muted">{{ PLAN_LABELS.get(r.plan_code, r.plan_code) }} plan</div>
+        {% else %}<span class="badge amber">Contact access</span><div class="muted">{{ r.target_name or 'All technicians (24h pass)' }}</div>{% endif %}</td>
+    <td class="right-al nowrap"><strong>{{ r.amount_rwf|rwf }}</strong> RWF{% if r.currency != 'RWF' %}<div class="muted">sent as {{ r.currency }}</div>{% endif %}
+        {% if r.env != 'production' %}<div><span class="badge amber">sandbox</span></div>{% endif %}</td>
+    <td class="mono">0{{ r.msisdn[3:] }}</td>
+    <td>{% if r.status == 'successful' %}<span class="badge green">Successful</span>{% elif r.status == 'pending' %}<span class="badge blue">Pending</span>{% elif r.status == 'expired' %}<span class="badge amber">Expired</span>{% else %}<span class="badge red">Failed</span>{% endif %}
+        {% if r.confirmed_at %}<div class="muted">{{ r.confirmed_at|cat_dt }}</div>{% endif %}</td>
+    <td>{% if r.status == 'successful' %}{% if r.entitlement_applied %}<span class="badge green">{{ icon('check','ic-sm') }} Applied</span>{% else %}<span class="badge red">Not applied yet</span>{% endif %}
+        <div class="muted">{{ r.entitlement_note or '' }}</div>{% if r.provider_tx_id %}<div class="mono muted">MTN {{ r.provider_tx_id }}</div>{% endif %}
+        {% elif r.reason %}<span class="muted">{{ r.reason }}</span>{% else %}<span class="muted">Waiting…</span>{% endif %}</td>
+    <td class="right-al">{% if r.status in ('pending', 'expired') or (r.status == 'successful' and not r.entitlement_applied) %}<form method="post" action="{{ url_for('admin.payment_recheck', ref=r.reference_id) }}" style="display:inline">{{ csrf() }}<button class="btn ghost sm" type="submit" {{ 'disabled' if not cfg.enabled }}>Re-check</button></form>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="empty">No MoMo payments match.</td></tr>{% endfor %}</tbody></table></div>
+  {{ pager(pg) }}
+</div>
+{% endblock %}

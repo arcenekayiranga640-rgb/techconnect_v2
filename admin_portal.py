@@ -68,7 +68,7 @@ LOGIN_WINDOW = 15 * 60                # 5 failures / 15 min / IP -> locked out
 CAT_OFFSET = timedelta(hours=2)       # Rwanda time (UTC+2); the DB stores UTC
 DB_FMT = "%Y-%m-%d %H:%M:%S"
 
-_deps = {"db": None, "mailer": None, "mail_ready": lambda: False, "mail_problem": lambda: None, "secret_key": None}
+_deps = {"db": None, "mailer": None, "mail_ready": lambda: False, "mail_problem": lambda: None, "secret_key": None, "reconcile": None}
 
 
 def utcnow():
@@ -1001,7 +1001,7 @@ NAV = [
                   ("Unlocks", "admin.unlocks", "lock-open")]),
     ("Users", [("Technicians", "admin.technicians", "wrench"), ("Clients", "admin.clients", "user"),
                ("Verifications", "admin.verifications", "check-circle"), ("Trials", "admin.trials", "sparkles")]),
-    ("Finance", [("Transactions", "admin.transactions", "receipt"), ("Subscriptions", "admin.subscriptions", "calendar"),
+    ("Finance", [("Transactions", "admin.transactions", "receipt"), ("MoMo Payments", "admin.payments", "smartphone"), ("Subscriptions", "admin.subscriptions", "calendar"),
                  ("Retention Alerts", "admin.retention_alerts", "bell")]),
     ("System", [("Settings", "admin.settings", "settings"), ("Export Data", "admin.export", "download")]),
 ]
@@ -1032,6 +1032,10 @@ def _inject():
                 WHERE COALESCE(verification_status,'Pending Review') = 'Pending Review' AND COALESCE(is_suspended,0)=0""")
             counts["retention_alerts"] = _one(conn, f"SELECT COUNT(*) FROM technicians WHERE {ACTIVE_SQL} AND subscription_expires <= datetime('now','+7 days')")
             counts["trials"] = _one(conn, _TRIAL_WAITING_SQL)
+            try:
+                counts["payments"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'pending'")
+            except sqlite3.OperationalError:
+                counts["payments"] = 0
         finally:
             conn.close()
 
@@ -1411,6 +1415,110 @@ def tech_suspend(tid):
     return back("admin.technicians")
 
 
+# ── MTN MoMo payments ───────────────────────────────────────────────────────
+@bp.route("/payments")
+@admin_required
+def payments():
+    import momo
+    status = request.args.get("status", "all")
+    purpose = request.args.get("purpose", "all")
+    q = (request.args.get("q") or "").strip()
+    where, params = ["1=1"], []
+    if status in ("pending", "successful", "failed", "expired"):
+        where.append("p.status = ?"); params.append(status)
+    else:
+        status = "all"
+    if purpose in momo.PURPOSES:
+        where.append("p.purpose = ?"); params.append(purpose)
+    else:
+        purpose = "all"
+    if q:
+        digits = re.sub(r"\D", "", q)
+        phone_like = like_escape(("250" + digits[1:]) if digits.startswith("0") else digits) if digits else like_escape(q)
+        where.append("(p.reference_id LIKE ? ESCAPE '\\' OR p.msisdn LIKE ? ESCAPE '\\' OR t.full_name LIKE ? ESCAPE '\\' OR p.provider_tx_id LIKE ? ESCAPE '\\')")
+        params += [like_escape(q), phone_like, like_escape(q), like_escape(q)]
+    w = " AND ".join(where)
+    conn = get_db()
+    try:
+        base = "FROM momo_payments p LEFT JOIN technicians t ON t.id = p.user_id LEFT JOIN technicians tt ON tt.id = p.technician_id"
+        total = _one(conn, f"SELECT COUNT(*) {base} WHERE {w}", params)
+        pg = paginate(total, request.args.get("page", 1, type=int))
+        rows = conn.execute(f"SELECT p.*, t.full_name AS payer_name, tt.full_name AS target_name {base} WHERE {w} ORDER BY p.id DESC LIMIT ? OFFSET ?",
+                            params + [pg["per_page"], pg["offset"]]).fetchall()
+        stats = {k: _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = ?", (k,)) for k in ("pending", "successful", "failed", "expired")}
+        stats["live_rwf"] = _one(conn, "SELECT SUM(amount_rwf) FROM momo_payments WHERE status = 'successful' AND env = 'production'") or 0
+        stats["sandbox_ok"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'successful' AND env != 'production'")
+        stats["unapplied"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'successful' AND entitlement_applied = 0")
+    finally:
+        conn.close()
+    return render_template("admin/payments.html", rows=rows, pg=pg, stats=stats, status=status, purpose=purpose, args=request.args,
+                           cfg=momo.public_config(), now_db=to_db(utcnow()))
+
+
+@bp.route("/payments/<ref>/recheck", methods=["POST"])
+@admin_post
+def payment_recheck(ref):
+    import momo
+    conn = get_db()
+    try:
+        row = momo.get_payment(conn, ref)
+        if not row:
+            flash("Payment not found.", "error")
+        elif not momo.enabled():
+            flash("MoMo is not configured, so MTN cannot be asked.", "error")
+        else:
+            before = row["status"]
+            after = momo.refresh(conn, ref, force=True)["status"]
+            audit(conn, "momo_recheck", "payment", ref, f"{before} -> {after}")
+            conn.commit()
+            flash(f"Checked with MTN: {before} -> {after}.", "success")
+    finally:
+        conn.close()
+    return back("admin.payments")
+
+
+@bp.route("/payments/reconcile", methods=["POST"])
+@admin_post
+def payments_reconcile():
+    import momo
+    if not momo.enabled():
+        flash("MoMo is not configured, so MTN cannot be asked.", "error")
+        return back("admin.payments")
+    conn = get_db()
+    try:
+        out = momo.reconcile(conn)
+        audit(conn, "momo_reconcile", detail=str(out))
+        conn.commit()
+    finally:
+        conn.close()
+    flash(f"Asked MTN about {out['checked']} unfinished payment(s): {out['successful']} confirmed, {out['failed']} failed, {out['expired']} expired.", "success")
+    return back("admin.payments")
+
+
+@bp.route("/payments/test-connection", methods=["POST"])
+@admin_post
+def payments_test_connection():
+    import momo
+    problems = momo.config_problems()
+    if problems:
+        flash("MoMo is not ready: " + "; ".join(problems) + ".", "error")
+    else:
+        try:
+            momo.get_token(force=True)
+            flash("Connected: MTN accepted the API credentials and issued an access token.", "success")
+        except momo.MomoConfigError as e:
+            flash(str(e), "error")
+        except momo.MomoNetworkError as e:
+            flash(f"Could not reach MTN: {e}", "error")
+        conn = get_db()
+        try:
+            audit(conn, "momo_test_connection", detail="connection test")
+            conn.commit()
+        finally:
+            conn.close()
+    return back("admin.payments")
+
+
 # ── free-trial ledger ───────────────────────────────────────────────────────
 @bp.route("/trials")
 @admin_required
@@ -1664,7 +1772,9 @@ def settings():
     info["mail_ready"] = _deps["mail_ready"]()
     info["mail_problem"] = _deps["mail_problem"]()
     info["secret_from_env"] = bool(os.environ.get("SECRET_KEY"))
-    return render_template("admin/settings.html", cfg=cfg, audit_rows=audit_rows, info=info)
+    import momo
+    info["db_path"] = db_file
+    return render_template("admin/settings.html", cfg=cfg, audit_rows=audit_rows, info=info, momo_cfg=momo.public_config())
 
 
 @bp.route("/settings/trial-key", methods=["POST"])
@@ -1757,6 +1867,13 @@ def _export_defs():
             f"{TX_CTE} SELECT * FROM tx ORDER BY created_at",
             ["Date (CAT)", "Type", "Party", "Reference", "Detail", "Amount (RWF)", "Status"],
             lambda r: [d(r["created_at"]), r["type"], r["party"], r["reference"], r["detail"], r["amount"], r["status"]]),
+        "momo-payments": ("momo-payments", "MTN MoMo payment attempts and their outcome",
+            "SELECT p.*, t.full_name AS payer_name FROM momo_payments p LEFT JOIN technicians t ON t.id = p.user_id ORDER BY p.id",
+            ["ID", "Reference", "Created (CAT)", "Confirmed (CAT)", "Purpose", "Payer technician", "Plan", "Amount (RWF)", "Sent as", "Phone",
+             "Environment", "Status", "Reason", "MTN transaction", "Entitlement applied", "Note"],
+            lambda r: [r["id"], r["reference_id"], d(r["created_at"]), d(r["confirmed_at"]) if r["confirmed_at"] else "", r["purpose"],
+                       r["payer_name"] or "", r["plan_code"] or "", r["amount_rwf"], r["currency"], "0" + r["msisdn"][3:], r["env"], r["status"],
+                       r["reason"] or "", r["provider_tx_id"] or "", "yes" if r["entitlement_applied"] else "no", r["entitlement_note"] or ""]),
         "trial-claims": ("free-trial-ledger", "Free-trial claims (one-way hashes only: first 12 characters shown)",
             "SELECT c.*, t.full_name FROM trial_claims c LEFT JOIN technicians t ON t.id = c.technician_id ORDER BY c.id",
             ["ID", "Technician ID", "Account", "Source", "Trial days", "Needs review", "Note", "Claimed (CAT)",
@@ -1785,6 +1902,7 @@ def export():
             "transactions": _one(conn, "SELECT (SELECT COUNT(*) FROM unlock_ledger) + (SELECT COUNT(*) FROM subscription_payments)"),
             "retention-alerts": _one(conn, "SELECT COUNT(*) FROM retention_alerts"),
             "trial-claims": _one(conn, "SELECT COUNT(*) FROM trial_claims"),
+            "momo-payments": _one(conn, "SELECT COUNT(*) FROM momo_payments"),
         }
     finally:
         conn.close()
@@ -1824,12 +1942,21 @@ _SCHEDULER = {"started": False}
 
 def _scheduler_loop(first_delay, interval):
     time.sleep(first_delay)
+    last_retention = 0.0
     while True:
         try:
-            run_retention_check()
+            if time.time() - last_retention >= interval:
+                last_retention = time.time()
+                run_retention_check()
         except Exception as exc:                      # never let the thread die
             print(f"[RETENTION] check failed: {exc}", flush=True)
-        time.sleep(interval)
+        try:
+            job = _deps.get("reconcile")              # settle MoMo payments whose callback never arrived
+            if job:
+                job()
+        except Exception as exc:
+            print(f"[MOMO] reconcile failed: {exc}", flush=True)
+        time.sleep(60)
 
 
 def start_scheduler(first_delay=45, interval=3600):
@@ -1843,13 +1970,15 @@ def start_scheduler(first_delay=45, interval=3600):
     return True
 
 
-def init_app(app, db, mailer, mail_ready, mail_problem=None):
+def init_app(app, db, mailer, mail_ready, mail_problem=None, reconcile=None):
     _deps.update({"db": db, "mailer": mailer, "mail_ready": mail_ready, "mail_problem": mail_problem or (lambda: None),
-                  "secret_key": lambda: app.secret_key})
+                  "secret_key": lambda: app.secret_key, "reconcile": reconcile})
     conn = db()
     try:
         ensure_schema(conn)          # (also back-fills the trial ledger for existing accounts, once)
         ensure_trial_key_fp(conn)
+        import momo
+        momo.ensure_schema(conn)
     finally:
         conn.close()
     app.register_blueprint(bp)

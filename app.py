@@ -87,6 +87,7 @@ except ImportError:
     PORTAL_AVAILABLE = False
 
 import admin_portal   # admin console (blueprint) - see admin_portal.py
+import momo           # MTN MoMo automated payments - see momo.py
 
 app = Flask(__name__)
 
@@ -349,7 +350,10 @@ if os.environ.get("RENDER"):
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "techconnect.db")
+# On Render's free tier the project folder is erased at every restart.  For real money, put the database on a persistent
+# disk and point TECHCONNECT_DB_PATH at it (for example /var/data/techconnect.db).
+DB_PATH = os.environ.get("TECHCONNECT_DB_PATH") or os.path.join(BASE_DIR, "techconnect.db")
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
 LOCATIONS_PATH = os.path.join(BASE_DIR, "rwanda_locations.json")
 
 UPLOAD_PHOTO_DIR = os.path.join(BASE_DIR, "static", "uploads", "photos")
@@ -528,6 +532,62 @@ TRANSLATIONS = {
         "sp_badge_paid":"PLAN ACTIVE",
         "sp_banner_paid_title":"Your plan is active",
         "sp_banner_paid_text":"Valid until {date}. Renew before it ends to stay listed.",
+        # — MTN Mobile Money —
+        "momo_title_sub":"Pay with MTN Mobile Money",
+        "momo_title_access":"Unlock contacts with MTN Mobile Money",
+        "momo_intro":"Enter your MTN MoMo number. A prompt will appear on your phone: approve it with your MoMo PIN. No codes to copy.",
+        "momo_plan_label":"Choose a plan",
+        "momo_plan_1m":"1-Month plan: 3,000 RWF",
+        "momo_plan_3m":"3-Month plan: 7,000 RWF",
+        "momo_phone_label":"MTN MoMo number",
+        "momo_phone_hint":"Starts with 078 or 079",
+        "momo_pay_btn":"Send payment request",
+        "momo_secure_note":"You approve the payment on your own phone with your PIN. We never see or store your PIN.",
+        "momo_manual_title":"Prefer to pay another way? (Airtel Money, bank transfer)",
+        "momo_disabled_note":"Automatic MoMo payment is not available right now. Please use the manual instructions below.",
+        "momo_status_title":"Payment status",
+        "momo_pending_title":"Approve the payment on your phone",
+        "momo_pending_text":"We sent a request for {amount} RWF to {phone}. Open the MTN prompt on your phone, enter your MoMo PIN and confirm. This page updates by itself.",
+        "momo_pending_help":"No prompt? Make sure the phone has network, then check your MoMo menu (*182#) for pending approvals. Please do not send a second request.",
+        "momo_waiting":"Waiting for your approval. About {s}s left.",
+        "momo_check_btn":"Check status now",
+        "momo_success_title":"Payment received. Thank you!",
+        "momo_success_sub":"Your {plan} plan is active until {date}.",
+        "momo_success_access":"Contacts are unlocked for the next {hours} hours.",
+        "momo_continue_profile":"Go to my profile",
+        "momo_continue_technicians":"View technicians",
+        "momo_failed_title":"Payment not completed",
+        "momo_expired_title":"The request timed out",
+        "momo_expired_text":"The request expired before it was approved, so you have not been charged. If you did approve it, do not pay again: it will be applied automatically when MTN confirms. Write to {support} if it is not applied within 15 minutes.",
+        "momo_retry_btn":"Try again",
+        "momo_r_declined":"You declined the request on your phone.",
+        "momo_r_timeout":"The request expired before it was approved.",
+        "momo_r_funds":"Your MoMo balance or limit was not enough.",
+        "momo_r_notfound":"This number is not registered for MTN Mobile Money.",
+        "momo_r_generic":"The payment could not be completed. You have not been charged.",
+        "momo_err_phone":"Please enter a valid MTN number (078... or 079...).",
+        "momo_err_not_mtn":"That looks like an Airtel number. MTN MoMo prompts only work for MTN numbers; use the manual instructions for Airtel Money or bank transfer.",
+        "momo_err_plan":"Please choose a plan.",
+        "momo_err_csrf":"Your session expired. Please try again.",
+        "momo_err_rate":"Too many attempts for this number. Please wait a few minutes and try again.",
+        "momo_err_pending_phone":"A payment for this number is already waiting for approval. Please wait for it to finish or expire.",
+        "momo_err_unavailable":"Mobile Money payment is temporarily unavailable. Please try again later or use the manual instructions.",
+        "momo_err_login":"Please log in as a technician to pay for a plan.",
+        "momo_payments_title":"Payments",
+        "momo_payments_empty":"No payments yet.",
+        "momo_pending_banner":"A MoMo payment is waiting for your approval.",
+        "momo_pending_banner_btn":"Open payment",
+        "momo_st_pending":"Pending",
+        "momo_st_successful":"Successful",
+        "momo_st_failed":"Failed",
+        "momo_st_expired":"Expired",
+        "momo_purpose_subscription":"Subscription",
+        "momo_purpose_technician_access":"Contact access",
+        "momo_col_date":"Date",
+        "momo_col_for":"For",
+        "momo_col_amount":"Amount",
+        "momo_col_status":"Status",
+        "momo_sandbox_note":"TEST MODE: no real money is charged. MTN's sandbox test numbers can be used.",
         "already_active":"You already have active access. Contacts are visible.","expired":"expired — refresh page",
     },
     "fr": {
@@ -670,6 +730,62 @@ TRANSLATIONS = {
         "sp_badge_paid":"FORFAIT ACTIF",
         "sp_banner_paid_title":"Votre forfait est actif",
         "sp_banner_paid_text":"Valable jusqu'au {date}. Renouvelez-le avant la fin pour rester visible.",
+        # — MTN Mobile Money —
+        "momo_title_sub":"Payer avec MTN Mobile Money",
+        "momo_title_access":"Débloquer les contacts avec MTN Mobile Money",
+        "momo_intro":"Saisissez votre numéro MTN MoMo. Une demande s'affichera sur votre téléphone : approuvez-la avec votre code PIN MoMo. Aucun code à recopier.",
+        "momo_plan_label":"Choisissez un forfait",
+        "momo_plan_1m":"Forfait 1 mois : 3 000 RWF",
+        "momo_plan_3m":"Forfait 3 mois : 7 000 RWF",
+        "momo_phone_label":"Numéro MTN MoMo",
+        "momo_phone_hint":"Commence par 078 ou 079",
+        "momo_pay_btn":"Envoyer la demande de paiement",
+        "momo_secure_note":"Vous approuvez le paiement sur votre propre téléphone avec votre PIN. Nous ne voyons ni ne conservons jamais votre PIN.",
+        "momo_manual_title":"Vous préférez payer autrement ? (Airtel Money, virement bancaire)",
+        "momo_disabled_note":"Le paiement MoMo automatique n'est pas disponible pour le moment. Veuillez suivre les instructions manuelles ci-dessous.",
+        "momo_status_title":"État du paiement",
+        "momo_pending_title":"Approuvez le paiement sur votre téléphone",
+        "momo_pending_text":"Nous avons envoyé une demande de {amount} RWF au {phone}. Ouvrez la demande MTN sur votre téléphone, saisissez votre PIN MoMo et confirmez. Cette page se met à jour toute seule.",
+        "momo_pending_help":"Aucune demande ? Vérifiez que le téléphone a du réseau, puis consultez votre menu MoMo (*182#) pour les approbations en attente. N'envoyez pas une seconde demande.",
+        "momo_waiting":"En attente de votre approbation. Environ {s} s restantes.",
+        "momo_check_btn":"Vérifier l'état maintenant",
+        "momo_success_title":"Paiement reçu. Merci !",
+        "momo_success_sub":"Votre forfait {plan} est actif jusqu'au {date}.",
+        "momo_success_access":"Les contacts sont débloqués pendant {hours} heures.",
+        "momo_continue_profile":"Aller à mon profil",
+        "momo_continue_technicians":"Voir les techniciens",
+        "momo_failed_title":"Paiement non abouti",
+        "momo_expired_title":"La demande a expiré",
+        "momo_expired_text":"La demande a expiré avant d'être approuvée, vous n'avez donc pas été débité. Si vous l'avez bien approuvée, ne payez pas de nouveau : elle sera appliquée automatiquement dès la confirmation de MTN. Écrivez à {support} si elle n'est pas appliquée sous 15 minutes.",
+        "momo_retry_btn":"Réessayer",
+        "momo_r_declined":"Vous avez refusé la demande sur votre téléphone.",
+        "momo_r_timeout":"La demande a expiré avant d'être approuvée.",
+        "momo_r_funds":"Votre solde ou votre plafond MoMo était insuffisant.",
+        "momo_r_notfound":"Ce numéro n'est pas enregistré pour MTN Mobile Money.",
+        "momo_r_generic":"Le paiement n'a pas pu être effectué. Vous n'avez pas été débité.",
+        "momo_err_phone":"Veuillez saisir un numéro MTN valide (078... ou 079...).",
+        "momo_err_not_mtn":"Ce numéro semble être un numéro Airtel. Les demandes MTN MoMo ne fonctionnent qu'avec des numéros MTN ; utilisez les instructions manuelles pour Airtel Money ou le virement bancaire.",
+        "momo_err_plan":"Veuillez choisir un forfait.",
+        "momo_err_csrf":"Votre session a expiré. Veuillez réessayer.",
+        "momo_err_rate":"Trop de tentatives pour ce numéro. Veuillez patienter quelques minutes puis réessayer.",
+        "momo_err_pending_phone":"Un paiement pour ce numéro est déjà en attente d'approbation. Veuillez attendre qu'il se termine ou expire.",
+        "momo_err_unavailable":"Le paiement Mobile Money est temporairement indisponible. Veuillez réessayer plus tard ou suivre les instructions manuelles.",
+        "momo_err_login":"Veuillez vous connecter en tant que technicien pour payer un forfait.",
+        "momo_payments_title":"Paiements",
+        "momo_payments_empty":"Aucun paiement pour le moment.",
+        "momo_pending_banner":"Un paiement MoMo attend votre approbation.",
+        "momo_pending_banner_btn":"Ouvrir le paiement",
+        "momo_st_pending":"En attente",
+        "momo_st_successful":"Réussi",
+        "momo_st_failed":"Échoué",
+        "momo_st_expired":"Expiré",
+        "momo_purpose_subscription":"Abonnement",
+        "momo_purpose_technician_access":"Accès aux contacts",
+        "momo_col_date":"Date",
+        "momo_col_for":"Pour",
+        "momo_col_amount":"Montant",
+        "momo_col_status":"Statut",
+        "momo_sandbox_note":"MODE TEST : aucun argent réel n'est débité. Les numéros de test du sandbox MTN peuvent être utilisés.",
         "already_active":"Vous avez déjà un accès actif. Les contacts sont visibles.","expired":"expiré — actualisez la page",
     }
 }
@@ -712,7 +828,8 @@ def _fingerprint_parts():
 @app.context_processor
 def inject_lang():
     lang = get_lang()
-    return {"lang": lang, "t": get_t(), "support_email": SUPPORT_EMAIL, "trial_days": TRIAL_DAYS, "payment_number": PAYMENT_NUMBER}
+    return {"lang": lang, "t": get_t(), "support_email": SUPPORT_EMAIL, "trial_days": TRIAL_DAYS, "payment_number": PAYMENT_NUMBER,
+            "momo_enabled": momo.enabled(), "momo_sandbox": momo.config()["sandbox"], "momo_csrf": momo_csrf_token}
 
 
 @app.route("/select-plan")
@@ -720,7 +837,7 @@ def select_plan():
     technician = current_technician()
     plan = admin_portal.technician_plan_state(technician) if technician else None
     return render_template("select_plan.html", technician=technician, plan=plan, trial_days=TRIAL_DAYS,
-                           payment_number=PAYMENT_NUMBER,
+                           payment_number=PAYMENT_NUMBER, selected_plan=request.args.get("plan", ""),
                            expires_date=admin_portal.fmt_date(plan["expires"]) if plan and plan["expires"] else "")
 
 
@@ -1151,6 +1268,7 @@ def init_db():
         )
     """)
     admin_portal.ensure_schema(conn)      # subscriptions, unlock ledger, retention alerts, audit log
+    momo.ensure_schema(conn)              # MTN MoMo payment attempts
     conn.commit()
     conn.close()
 
@@ -1570,8 +1688,15 @@ def my_profile():
             print(f"[MY_PROFILE] reviews query failed: {e}", flush=True)
     finally:
         conn.close()
+    _pc = get_db_connection()
+    try:
+        payments = momo.payments_for_technician(_pc, tech["id"])
+        pending_payment = momo.pending_for_technician(_pc, tech["id"])
+    finally:
+        _pc.close()
     return render_template("my_profile.html",
         technician=tech, portfolio=portfolio, reviews=reviews, plan=admin_portal.technician_plan_state(tech),
+        payments=payments, pending_payment=pending_payment,
         t=get_t(), lang=get_lang())
 
 
@@ -1847,6 +1972,208 @@ def pay():
         price=ACCESS_PRICE_RWF,
         hours=ACCESS_DURATION_HOURS,
         form_data={}, tech_id=tech_id)
+
+
+# ---------- MTN MoMo automated payments ----------
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_MOMO_ERRORS = {"disabled": "momo_err_unavailable", "invalid_purpose": "momo_err_unavailable", "invalid_plan": "momo_err_plan",
+                "invalid_phone": "momo_err_phone", "not_mtn": "momo_err_not_mtn", "rate_limited": "momo_err_rate",
+                "pending_phone": "momo_err_pending_phone"}
+
+
+def momo_csrf_token():
+    if "mcsrf" not in session:
+        session["mcsrf"] = secrets.token_hex(16)
+    return session["mcsrf"]
+
+
+def _momo_csrf_ok():
+    return hmac.compare_digest(request.form.get("csrf_token", ""), session.get("mcsrf", "") or "x")
+
+
+def _momo_sid():
+    if "momo_sid" not in session:
+        session["momo_sid"] = secrets.token_hex(8)
+    return session["momo_sid"]
+
+
+def _momo_remember(ref):
+    refs = [r for r in session.get("momo_refs", []) if r != ref] + [ref]
+    session["momo_refs"] = refs[-12:]
+
+
+def _momo_authorised(row):
+    """Only the browser that started a payment, or the technician who owns it, may look at it."""
+    if row is None:
+        return False
+    if row["reference_id"] in session.get("momo_refs", []):
+        return True
+    tech = current_technician()
+    return bool(tech and row["user_id"] == tech["id"])
+
+
+def _mask_phone(msisdn):
+    local = "0" + msisdn[3:]
+    return local[:4] + "***" + local[-3:]
+
+
+def momo_view(conn, row):
+    """Everything the status page / JSON needs, already translated."""
+    t = get_t()
+    status = row["status"]
+    view = {"reference": row["reference_id"], "status": status, "purpose": row["purpose"], "amount": row["amount_rwf"],
+            "phone": _mask_phone(row["msisdn"]), "final": status != "pending", "sandbox": row["env"] != "production",
+            "seconds_left": 0, "title": "", "message": "", "next_url": "", "next_label": "", "retry_url": ""}
+    sub = row["purpose"] == "subscription"
+    view["retry_url"] = (url_for("select_plan") + "#how-to-pay") if sub else url_for("pay", tech=row["technician_id"] or "")
+    if status == "pending":
+        exp = admin_portal.from_db(row["expires_at"])
+        view["seconds_left"] = max(0, int((exp - admin_portal.utcnow()).total_seconds())) if exp else 0
+        view["title"] = t["momo_pending_title"]
+        view["message"] = t["momo_pending_text"].format(amount=f"{row['amount_rwf']:,}", phone=view["phone"])
+    elif status == "successful":
+        view["title"] = t["momo_success_title"]
+        if sub:
+            tech = conn.execute("SELECT subscription_expires FROM technicians WHERE id = ?", (row["user_id"],)).fetchone()
+            view["message"] = t["momo_success_sub"].format(plan=admin_portal.PLANS[row["plan_code"]]["label"],
+                                                          date=admin_portal.fmt_date(tech["subscription_expires"]) if tech else "")
+            view["next_url"], view["next_label"] = url_for("my_profile"), t["momo_continue_profile"]
+        else:
+            view["message"] = t["momo_success_access"].format(hours=ACCESS_DURATION_HOURS)
+            view["next_url"], view["next_label"] = url_for("list_technicians"), t["momo_continue_technicians"]
+    elif status == "expired":
+        view["title"] = t["momo_expired_title"]
+        view["message"] = t["momo_expired_text"].format(support=SUPPORT_EMAIL)
+    else:
+        view["title"] = t["momo_failed_title"]
+        view["message"] = t["momo_r_" + momo.reason_key(row["reason"])]
+    return view
+
+
+def _momo_grant_session(conn, row):
+    """The payer's browser receives the 24-hour access pass once the ledger row exists."""
+    if row["purpose"] == "technician_access" and row["status"] == "successful" and row["unlock_id"]:
+        u = conn.execute("SELECT * FROM unlock_ledger WHERE id = ?", (row["unlock_id"],)).fetchone()
+        exp = admin_portal.from_db(u["expires_at"]) if u else None
+        if u and u["status"] == "valid" and exp and exp > admin_portal.utcnow():
+            session["client_access_expiry"] = calendar.timegm(exp.utctimetuple())
+            session["client_phone"] = u["client_phone"]
+            session["client_code"] = u["tnx_code"]
+            session["client_unlock_id"] = u["id"]
+
+
+@app.route("/momo/pay", methods=["POST"])
+def momo_pay():
+    t = get_t()
+    f = request.form
+    purpose = f.get("purpose", "")
+    tech_arg = f.get("tech", type=int)
+    back = (url_for("select_plan") + "#how-to-pay") if purpose == "subscription" else url_for("pay", tech=tech_arg or "")
+    if purpose not in momo.PURPOSES:
+        abort(400)
+    if not _momo_csrf_ok():
+        flash(t["momo_err_csrf"], "error")
+        return redirect(back)
+    if not momo.enabled():
+        flash(t["momo_err_unavailable"], "error")
+        return redirect(back)
+
+    user_id = plan_code = technician_id = None
+    if purpose == "subscription":
+        tech = current_technician()
+        if not tech:
+            flash(t["momo_err_login"], "error")
+            return redirect(url_for("login"))
+        plan_code = f.get("plan", "")
+        if plan_code not in admin_portal.PLANS:
+            flash(t["momo_err_plan"], "error")
+            return redirect(back)
+        user_id, owner = tech["id"], f"tech:{tech['id']}"
+    else:
+        if client_has_access():
+            return redirect(url_for("list_technicians"))
+        technician_id, owner = tech_arg, f"client:{_momo_sid()}"
+
+    conn = get_db_connection()
+    try:
+        res = momo.start_payment(conn, purpose, f.get("phone", ""), owner_key=owner, user_id=user_id, plan_code=plan_code,
+                                 technician_id=technician_id, ip=request.remote_addr)
+    except sqlite3.OperationalError:
+        flash(t["momo_err_unavailable"], "error")
+        return redirect(back)
+    finally:
+        conn.close()
+    if not res["ok"]:
+        flash(t[_MOMO_ERRORS.get(res["error"], "momo_err_unavailable")], "error")
+        return redirect(back)
+    _momo_remember(res["reference_id"])
+    return redirect(url_for("momo_status", ref=res["reference_id"]))
+
+
+def _momo_load(ref, refresh=True):
+    if not _UUID_RE.match(ref or ""):
+        abort(404)
+    conn = get_db_connection()
+    try:
+        row = momo.get_payment(conn, ref)
+        if not _momo_authorised(row):
+            abort(404)                                   # same answer for "does not exist" and "not yours"
+        if refresh:
+            row = momo.refresh(conn, ref)
+        _momo_grant_session(conn, row)
+        return conn, row
+    except Exception:
+        conn.close()
+        raise
+
+
+@app.route("/momo/status/<ref>")
+def momo_status(ref):
+    conn, row = _momo_load(ref)
+    try:
+        view = momo_view(conn, row)
+    finally:
+        conn.close()
+    return render_template("momo_status.html", p=view, poll_url=url_for("momo_status_api", ref=ref))
+
+
+@app.route("/momo/api/status/<ref>")
+def momo_status_api(ref):
+    conn, row = _momo_load(ref)
+    try:
+        view = momo_view(conn, row)
+    finally:
+        conn.close()
+    resp = jsonify(view)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/momo/callback/<ref>", methods=["POST", "PUT"])
+def momo_callback(ref):
+    """MTN's notification.  It is NOT signed, so its content is ignored: it only tells us to go and ask MTN directly.
+    Always answers 200 so MTN does not keep retrying."""
+    if _UUID_RE.match(ref or ""):
+        conn = get_db_connection()
+        try:
+            if momo.get_payment(conn, ref):
+                momo.refresh(conn, ref, force=True)
+        except Exception as exc:
+            momo.log.error("callback for %s could not be processed: %s", ref, exc)
+        finally:
+            conn.close()
+    return "", 200
+
+
+def _momo_reconcile_job():
+    """Called by the background scheduler: settle payments whose callback never arrived."""
+    if not momo.enabled():
+        return
+    conn = get_db_connection()
+    try:
+        momo.reconcile(conn)
+    finally:
+        conn.close()
 
 
 # ---------- Public technician listing ----------
@@ -2428,7 +2755,7 @@ except Exception as _e:
 
 # Admin console + background subscription-reminder scheduler
 admin_portal.init_app(app, db=get_db_connection, mailer=send_email_safe,
-                      mail_ready=lambda: mail_problem() is None, mail_problem=mail_problem)
+                      mail_ready=lambda: mail_problem() is None, mail_problem=mail_problem, reconcile=_momo_reconcile_job)
 
 
 if __name__ == '__main__':

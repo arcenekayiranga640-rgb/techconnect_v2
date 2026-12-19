@@ -129,6 +129,7 @@ dialog.dlg form{padding:22px 24px}
             {% if ep == 'admin.verifications' and nav_counts.verifications %}<em class="count">{{ nav_counts.verifications }}</em>{% endif %}
             {% if ep == 'admin.retention_alerts' and nav_counts.retention_alerts %}<em class="count warn">{{ nav_counts.retention_alerts }}</em>{% endif %}
             {% if ep == 'admin.trials' and nav_counts.trials %}<em class="count warn">{{ nav_counts.trials }}</em>{% endif %}
+            {% if ep == 'admin.payments' and nav_counts.payments %}<em class="count warn">{{ nav_counts.payments }}</em>{% endif %}
           </a>
         {% endfor %}
       {% endfor %}

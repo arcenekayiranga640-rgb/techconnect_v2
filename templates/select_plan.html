@@ -81,7 +81,7 @@
         {% if state == 'visitor' %}<li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_trial.format(days=trial_days) }}</li>{% endif %}
       </ul>
       {% if is_tech %}
-        <a href="#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
+        <a href="{{ url_for('select_plan', plan='1-month') }}#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
         <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_paid.format(price='3,000') }}</p>
       {% else %}
         <a href="{{ url_for('register') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_trial.format(days=trial_days) }}</a>
@@ -119,7 +119,7 @@
         <li style="font-size:0.84rem;color:#10B981;display:flex;align-items:center;gap:8px;font-weight:600;"><span style="display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_savings }}</li>
       </ul>
       {% if is_tech %}
-        <a href="#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
+        <a href="{{ url_for('select_plan', plan='3-month') }}#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
         <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_paid.format(price='7,000') }}</p>
       {% else %}
         <a href="{{ url_for('register') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_trial.format(days=trial_days) }}</a>
@@ -130,7 +130,30 @@
 
   {% if is_tech %}
   <!-- How to activate or renew (manual MoMo payment, confirmed by the admin) -->
-  <div id="how-to-pay" style="background:white;border:1px solid #e2e8f0;border-radius:12px;padding:24px 28px;margin-bottom:28px;">
+  {% if momo_enabled %}
+  <!-- Pay with MTN MoMo (automatic) -->
+  <div id="how-to-pay" style="background:white;border:2px solid #2563EB;border-radius:12px;padding:24px 28px;margin-bottom:20px;">
+    <h3 style="color:#0F172A;font-size:1.05rem;margin:0 0 6px;">{{ icon('smartphone', 'ic-t') }}{{ t.momo_title_sub }}</h3>
+    {% if momo_sandbox %}<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:0.8rem;font-weight:600;margin:8px 0;">{{ icon('alert-triangle', 'ic-t') }}{{ t.momo_sandbox_note }}</div>{% endif %}
+    <p style="color:#64748b;font-size:0.86rem;line-height:1.6;margin:0 0 16px;">{{ t.momo_intro }}</p>
+    <form method="POST" action="{{ url_for('momo_pay') }}" id="momo-form">
+      <input type="hidden" name="purpose" value="subscription">
+      <input type="hidden" name="csrf_token" value="{{ momo_csrf() }}">
+      <p style="font-weight:600;font-size:0.84rem;color:#334155;margin:0 0 8px;">{{ t.momo_plan_label }}</p>
+      <label style="display:flex;align-items:center;gap:10px;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:8px;cursor:pointer;font-size:0.9rem;"><input type="radio" name="plan" value="1-month" {{ 'checked' if selected_plan != '3-month' }} style="width:auto;margin:0;"> {{ t.momo_plan_1m }}</label>
+      <label style="display:flex;align-items:center;gap:10px;border:1px solid #e2e8f0;border-radius:8px;padding:10px 14px;margin-bottom:14px;cursor:pointer;font-size:0.9rem;"><input type="radio" name="plan" value="3-month" {{ 'checked' if selected_plan == '3-month' }} style="width:auto;margin:0;"> {{ t.momo_plan_3m }}</label>
+      <label for="momo-phone" style="font-weight:600;font-size:0.84rem;color:#334155;display:block;margin-bottom:6px;">{{ t.momo_phone_label }}</label>
+      <input type="tel" id="momo-phone" name="phone" value="{{ technician.phone }}" autocomplete="tel" required style="width:100%;padding:11px 14px;border:1px solid #cbd5e1;border-radius:8px;font-size:0.95rem;">
+      <p style="color:#94a3b8;font-size:0.76rem;margin:6px 0 16px;">{{ t.momo_phone_hint }}</p>
+      <button type="submit" id="momo-submit" style="background:#2563EB;color:#fff;border:none;border-radius:8px;padding:13px 24px;font-weight:700;font-size:0.92rem;cursor:pointer;">{{ t.momo_pay_btn }}</button>
+    </form>
+    <p style="color:#94a3b8;font-size:0.76rem;margin:12px 0 0;">{{ icon('lock', 'ic-t') }}{{ t.momo_secure_note }}</p>
+    <script>document.getElementById('momo-form').addEventListener('submit',function(){var b=document.getElementById('momo-submit');setTimeout(function(){b.disabled=true},0)});</script>
+  </div>
+  <details style="margin-bottom:28px;">
+    <summary style="cursor:pointer;font-weight:600;color:#475569;font-size:0.88rem;padding:6px 2px;">{{ t.momo_manual_title }}</summary>
+  {% endif %}
+  <div id="{{ 'manual-pay' if momo_enabled else 'how-to-pay' }}" style="background:white;border:1px solid #e2e8f0;border-radius:12px;padding:24px 28px;margin-bottom:28px;">
     <h3 style="color:#0F172A;font-size:1.05rem;margin:0 0 14px;">{{ icon('wallet', 'ic-t') }}{{ t.howto_title }}</h3>
     <ol style="color:#475569;font-size:0.88rem;line-height:1.8;padding-left:20px;margin:0 0 16px;">
       <li>{{ t.howto_1.format(number=payment_number) }}</li>
@@ -142,6 +165,7 @@
       <a href="https://wa.me/250794419258" target="_blank" rel="noopener" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;padding:10px 20px;border-radius:8px;font-weight:600;font-size:0.85rem;text-decoration:none;">{{ icon('message-circle', 'ic-t') }}WhatsApp</a>
     </div>
   </div>
+  {% if momo_enabled %}</details>{% endif %}
   {% endif %}
 
   <!-- Client Pass -->

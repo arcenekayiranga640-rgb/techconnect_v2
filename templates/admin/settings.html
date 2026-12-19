@@ -38,9 +38,21 @@
       <dt>Login protection</dt><dd>5 wrong passwords / 15 min per IP, then locked out</dd>
       <dt>Forms</dt><dd>CSRF token required on every admin action</dd>
       <dt>Certificates</dt><dd>Private folder, visible only to you and the owner</dd></dl></div></div>
+    <div class="panel"><div class="panel-h"><h2>MTN MoMo payments</h2></div><div class="panel-b"><dl class="kv">
+      <dt>Status</dt><dd>{% if momo_cfg.enabled %}<span class="badge green">Ready</span>{% else %}<span class="badge red">Not ready</span>{% endif %} <span class="badge {{ 'amber' if momo_cfg.sandbox else 'green' }}">{{ momo_cfg.env }}</span></dd>
+      <dt>API base URL</dt><dd class="mono">{{ momo_cfg.base_url or '—' }}</dd>
+      <dt>Target environment</dt><dd class="mono">{{ momo_cfg.target_environment or '—' }}</dd>
+      <dt>Currency sent</dt><dd>{{ momo_cfg.currency }}{% if momo_cfg.sandbox %} <span class="muted">(the sandbox only accepts EUR)</span>{% endif %}</dd>
+      <dt>Callback URL</dt><dd class="mono">{{ momo_cfg.callback_url or '—' }}</dd>
+      <dt>Primary key</dt><dd class="mono">{{ momo_cfg.primary_key or '—' }}</dd>
+      <dt>API user</dt><dd class="mono">{{ momo_cfg.api_user or '—' }}</dd>
+      <dt>API key</dt><dd>{{ 'set (hidden)' if momo_cfg.api_key else '—' }}</dd>
+      {% if momo_cfg.problems %}<dt>To fix</dt><dd><ul style="margin:0;padding-left:18px">{% for p in momo_cfg.problems %}<li>{{ p }}</li>{% endfor %}</ul></dd>{% endif %}</dl>
+      <p style="margin-top:12px"><a class="btn ghost sm" href="{{ url_for('admin.payments') }}">Open MoMo payments</a></p>
+      <p class="muted" style="margin-top:10px;font-size:.78rem">Set these as environment variables on your host. Secrets are never shown here in full.</p></div></div>
     <div class="panel"><div class="panel-h"><h2>System</h2></div><div class="panel-b"><dl class="kv">
       <dt>Email sending</dt><dd>{% if info.mail_ready %}<span class="badge green">Configured</span>{% else %}<span class="badge red">Not available</span> <span class="muted">{{ info.mail_problem }}</span>{% endif %}</dd>
-      <dt>Database size</dt><dd>{{ info.db_size_kb }} KB</dd><dt>Technicians</dt><dd>{{ info.technicians }}</dd>
+      <dt>Database file</dt><dd class="mono" style="font-size:.76rem">{{ info.db_path }}</dd><dt>Database size</dt><dd>{{ info.db_size_kb }} KB</dd><dt>Technicians</dt><dd>{{ info.technicians }}</dd>
       <dt>Unlock records</dt><dd>{{ info.unlocks }}</dd><dt>Subscription payments</dt><dd>{{ info.sub_payments }}</dd><dt>Audit entries</dt><dd>{{ info.audit_entries }}</dd></dl>
       <p class="muted" style="margin-top:12px;font-size:.78rem">On Render's free tier the database file is erased on every restart. Export your CSVs regularly.</p></div></div>
   </div>
