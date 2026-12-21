@@ -154,7 +154,7 @@ class MomoConfigError(Exception):
 
 def _http(method, url, headers, body=None, timeout=20):
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    hdrs = {"User-Agent": "TechConnect-MoMo/1.0", "Accept": "application/json", **(headers or {})}; req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", "replace")
