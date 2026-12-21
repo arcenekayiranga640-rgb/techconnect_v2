@@ -436,7 +436,7 @@ def _initiate(conn, row):
         code = ""
         if isinstance(body, dict):
             code = str(body.get("code") or body.get("message") or "")[:60]
-        log.error("payment %s rejected by MTN: HTTP %s %s", row["reference_id"], status, code)
+        log.error("payment %s rejected by MTN: HTTP %s %s body=%r currency=%s msisdn=%s", row["reference_id"], status, code, body, row["currency"], row["msisdn"])
         _set(conn, row["reference_id"], status="failed", provider_state="rejected", reason=code or f"HTTP_{status}")
 
 
