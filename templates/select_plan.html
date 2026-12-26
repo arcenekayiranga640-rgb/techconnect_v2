@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_pay_ussd.html' import ussd_panel with context %}
 {% block title %}{{ t.sp_title }} — TechConnect{% endblock %}
 {% block content %}
 {# state: visitor (not a technician) | trial_active | paid_active | blocked (free trial already claimed) | expired | none #}
@@ -81,7 +82,7 @@
         {% if state == 'visitor' %}<li style="font-size:0.84rem;color:#475569;display:flex;align-items:center;gap:8px;"><span style="color:#10B981;display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_trial.format(days=trial_days) }}</li>{% endif %}
       </ul>
       {% if is_tech %}
-        <a href="{{ url_for('select_plan', plan='1-month') }}#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
+        <a href="{{ url_for('select_plan', plan='1-month') }}{{ '#how-to-pay' if api_ready else '#pay-ussd' }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
         <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_paid.format(price='3,000') }}</p>
       {% else %}
         <a href="{{ url_for('register') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_trial.format(days=trial_days) }}</a>
@@ -119,7 +120,7 @@
         <li style="font-size:0.84rem;color:#10B981;display:flex;align-items:center;gap:8px;font-weight:600;"><span style="display:inline-flex;">{{ icon('check','ic-md') }}</span> {{ t.sp_f_savings }}</li>
       </ul>
       {% if is_tech %}
-        <a href="{{ url_for('select_plan', plan='3-month') }}#how-to-pay" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
+        <a href="{{ url_for('select_plan', plan='3-month') }}{{ '#how-to-pay' if api_ready else '#pay-ussd' }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_choose }}</a>
         <p style="text-align:center;color:#94a3b8;font-size:0.72rem;margin:8px 0 0;">{{ t.sp_cta_note_paid.format(price='7,000') }}</p>
       {% else %}
         <a href="{{ url_for('register') }}" style="display:block;text-align:center;background:#2563EB;color:white;padding:13px;border-radius:8px;font-weight:600;font-size:0.9rem;text-decoration:none;">{{ t.sp_cta_trial.format(days=trial_days) }}</a>
@@ -129,8 +130,7 @@
   </div>
 
   {% if is_tech %}
-  <!-- How to activate or renew (manual MoMo payment, confirmed by the admin) -->
-  {% if momo_enabled %}
+  {% if api_ready %}
   <!-- Pay with MTN MoMo (automatic) -->
   <div id="how-to-pay" style="background:white;border:2px solid #2563EB;border-radius:12px;padding:24px 28px;margin-bottom:20px;">
     <h3 style="color:#0F172A;font-size:1.05rem;margin:0 0 6px;">{{ icon('smartphone', 'ic-t') }}{{ t.momo_title_sub }}</h3>
@@ -150,22 +150,14 @@
     <p style="color:#94a3b8;font-size:0.76rem;margin:12px 0 0;">{{ icon('lock', 'ic-t') }}{{ t.momo_secure_note }}</p>
     <script>document.getElementById('momo-form').addEventListener('submit',function(){var b=document.getElementById('momo-submit');setTimeout(function(){b.disabled=true},0)});</script>
   </div>
-  <details style="margin-bottom:28px;">
-    <summary style="cursor:pointer;font-weight:600;color:#475569;font-size:0.88rem;padding:6px 2px;">{{ t.momo_manual_title }}</summary>
+  {% elif momo_enabled %}
+  <div style="background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:10px 14px;font-size:0.84rem;margin-bottom:12px;">{{ icon('info', 'ic-t') }}{{ t.momo_err_gateway }}</div>
   {% endif %}
-  <div id="{{ 'manual-pay' if momo_enabled else 'how-to-pay' }}" style="background:white;border:1px solid #e2e8f0;border-radius:12px;padding:24px 28px;margin-bottom:28px;">
-    <h3 style="color:#0F172A;font-size:1.05rem;margin:0 0 14px;">{{ icon('wallet', 'ic-t') }}{{ t.howto_title }}</h3>
-    <ol style="color:#475569;font-size:0.88rem;line-height:1.8;padding-left:20px;margin:0 0 16px;">
-      <li>{{ t.howto_1.format(number=payment_number) }}</li>
-      <li>{{ t.howto_2.format(support=support_email) }}</li>
-      <li>{{ t.howto_3 }}</li>
-    </ol>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;">
-      <a href="mailto:{{ support_email }}?subject={{ t.howto_btn|urlencode }}" style="background:#2563EB;color:white;padding:10px 20px;border-radius:8px;font-weight:600;font-size:0.85rem;text-decoration:none;">{{ icon('mail', 'ic-t') }}{{ t.howto_btn }}</a>
-      <a href="https://wa.me/250794419258" target="_blank" rel="noopener" style="background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;padding:10px 20px;border-radius:8px;font-weight:600;font-size:0.85rem;text-decoration:none;">{{ icon('message-circle', 'ic-t') }}WhatsApp</a>
-    </div>
-  </div>
-  {% if momo_enabled %}</details>{% endif %}
+  {% if manual_enabled %}
+  {{ ussd_panel('subscription', (7000 if selected_plan == '3-month' else 3000), None, selected_plan, technician.phone) }}
+  {% elif not api_ready %}
+  <p style="color:#64748b;">{{ t.momo_err_unavailable }}</p>
+  {% endif %}
   {% endif %}
 
   <!-- Client Pass -->

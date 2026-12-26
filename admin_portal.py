@@ -459,8 +459,8 @@ def safe_next(target):
     return target
 
 
-def back(default_endpoint="admin.dashboard"):
-    return redirect(safe_next(request.form.get("next")) or url_for(default_endpoint))
+def back(default_endpoint="admin.dashboard", **values):
+    return redirect(safe_next(request.form.get("next")) or url_for(default_endpoint, **values))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1033,7 +1033,7 @@ def _inject():
             counts["retention_alerts"] = _one(conn, f"SELECT COUNT(*) FROM technicians WHERE {ACTIVE_SQL} AND subscription_expires <= datetime('now','+7 days')")
             counts["trials"] = _one(conn, _TRIAL_WAITING_SQL)
             try:
-                counts["payments"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'pending'")
+                counts["payments"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'awaiting_review'")
             except sqlite3.OperationalError:
                 counts["payments"] = 0
         finally:
@@ -1424,7 +1424,7 @@ def payments():
     purpose = request.args.get("purpose", "all")
     q = (request.args.get("q") or "").strip()
     where, params = ["1=1"], []
-    if status in ("pending", "successful", "failed", "expired"):
+    if status in ("pending", "awaiting_review", "successful", "failed", "expired", "rejected"):
         where.append("p.status = ?"); params.append(status)
     else:
         status = "all"
@@ -1435,8 +1435,8 @@ def payments():
     if q:
         digits = re.sub(r"\D", "", q)
         phone_like = like_escape(("250" + digits[1:]) if digits.startswith("0") else digits) if digits else like_escape(q)
-        where.append("(p.reference_id LIKE ? ESCAPE '\\' OR p.msisdn LIKE ? ESCAPE '\\' OR t.full_name LIKE ? ESCAPE '\\' OR p.provider_tx_id LIKE ? ESCAPE '\\')")
-        params += [like_escape(q), phone_like, like_escape(q), like_escape(q)]
+        where.append("(p.reference_id LIKE ? ESCAPE '\\' OR p.msisdn LIKE ? ESCAPE '\\' OR t.full_name LIKE ? ESCAPE '\\' OR p.provider_tx_id LIKE ? ESCAPE '\\' OR p.txid LIKE ? ESCAPE '\\')")
+        params += [like_escape(q), phone_like, like_escape(q), like_escape(q), like_escape(q.upper())]
     w = " AND ".join(where)
     conn = get_db()
     try:
@@ -1445,14 +1445,16 @@ def payments():
         pg = paginate(total, request.args.get("page", 1, type=int))
         rows = conn.execute(f"SELECT p.*, t.full_name AS payer_name, tt.full_name AS target_name {base} WHERE {w} ORDER BY p.id DESC LIMIT ? OFFSET ?",
                             params + [pg["per_page"], pg["offset"]]).fetchall()
-        stats = {k: _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = ?", (k,)) for k in ("pending", "successful", "failed", "expired")}
+        stats = {k: _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = ?", (k,)) for k in ("pending", "awaiting_review", "successful", "failed", "expired", "rejected")}
         stats["live_rwf"] = _one(conn, "SELECT SUM(amount_rwf) FROM momo_payments WHERE status = 'successful' AND env = 'production'") or 0
         stats["sandbox_ok"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'successful' AND env != 'production'")
         stats["unapplied"] = _one(conn, "SELECT COUNT(*) FROM momo_payments WHERE status = 'successful' AND entitlement_applied = 0")
+        gw, incidents = momo.gateway_status(conn), momo.recent_incidents(conn, 8)
+        escalation, providers = momo.escalation_message(conn), momo.provider_overview(conn)
     finally:
         conn.close()
     return render_template("admin/payments.html", rows=rows, pg=pg, stats=stats, status=status, purpose=purpose, args=request.args,
-                           cfg=momo.public_config(), now_db=to_db(utcnow()))
+                           cfg=momo.public_config(), now_db=to_db(utcnow()), gw=gw, incidents=incidents, escalation=escalation, providers=providers)
 
 
 @bp.route("/payments/<ref>/recheck", methods=["POST"])
@@ -1475,6 +1477,53 @@ def payment_recheck(ref):
     finally:
         conn.close()
     return back("admin.payments")
+
+
+_APPROVE_ERRORS = {"not_found": "Payment not found.", "not_awaiting": "This payment is no longer waiting for review.",
+                   "invalid_amount": "Enter the amount you saw in the MoMo statement (numbers only).",
+                   "txid_used": "This TxId was already used for another payment, so it cannot be approved."}
+
+
+@bp.route("/payments/<ref>/approve", methods=["POST"])
+@admin_post
+def payment_approve(ref):
+    """Approve a TxId after seeing it in the MoMo statement.  Grants access / the plan exactly once."""
+    import momo
+    received = request.form.get("received_amount", "")
+    conn = get_db()
+    try:
+        res = momo.approve_manual(conn, ref, received, request.form.get("note", ""))
+        if res["ok"]:
+            audit(conn, "momo_approve", "payment", ref, f"received {received} RWF; note: {(request.form.get('note') or '')[:80]}")
+            conn.commit()
+            flash("Approved. The customer's access or plan is now active." if not res.get("already") else "It was already approved.", "success")
+        elif res["error"] == "amount_too_low":
+            row = momo.get_payment(conn, ref)
+            flash(f"The amount you saw ({received} RWF) is lower than the {row['amount_rwf']:,} RWF this payment needs. Reject it, or ask the customer to pay the difference.", "error")
+        else:
+            flash(_APPROVE_ERRORS.get(res["error"], "Could not approve this payment."), "error")
+    finally:
+        conn.close()
+    return back("admin.payments", status="awaiting_review")
+
+
+@bp.route("/payments/<ref>/reject", methods=["POST"])
+@admin_post
+def payment_reject(ref):
+    import momo
+    reason = (request.form.get("reason") or "").strip()
+    conn = get_db()
+    try:
+        res = momo.reject_manual(conn, ref, reason)
+        if res["ok"]:
+            audit(conn, "momo_reject", "payment", ref, reason[:120] or "no reason given")
+            conn.commit()
+            flash("Rejected. The customer can correct the TxId and submit it again.", "success")
+        else:
+            flash(_APPROVE_ERRORS["not_awaiting"], "error")
+    finally:
+        conn.close()
+    return back("admin.payments", status="awaiting_review")
 
 
 @bp.route("/payments/reconcile", methods=["POST"])
@@ -1502,20 +1551,29 @@ def payments_test_connection():
     problems = momo.config_problems()
     if problems:
         flash("MoMo is not ready: " + "; ".join(problems) + ".", "error")
-    else:
+        return back("admin.payments")
+    conn = get_db()
+    try:
         try:
             momo.get_token(force=True)
             flash("Connected: MTN accepted the API credentials and issued an access token.", "success")
+            result = "ok"
+        except momo.MomoGatewayBlocked as e:
+            momo._record_block(conn, e)
+            flash(f"MTN's gateway blocked the request: it answered with an HTML page instead of JSON (HTTP {e.http_status}"
+                  + (f", Support ID {e.support_id}" if e.support_id else "") + "). This is not a TechConnect error. "
+                  "Send the Support IDs shown below to MTN MoMo Developer Support. Customers are offered the USSD route meanwhile.", "error")
+            result = "blocked"
         except momo.MomoConfigError as e:
             flash(str(e), "error")
+            result = "credentials"
         except momo.MomoNetworkError as e:
             flash(f"Could not reach MTN: {e}", "error")
-        conn = get_db()
-        try:
-            audit(conn, "momo_test_connection", detail="connection test")
-            conn.commit()
-        finally:
-            conn.close()
+            result = "network"
+        audit(conn, "momo_test_connection", detail=f"connection test: {result}")
+        conn.commit()
+    finally:
+        conn.close()
     return back("admin.payments")
 
 
@@ -1870,10 +1928,11 @@ def _export_defs():
         "momo-payments": ("momo-payments", "MTN MoMo payment attempts and their outcome",
             "SELECT p.*, t.full_name AS payer_name FROM momo_payments p LEFT JOIN technicians t ON t.id = p.user_id ORDER BY p.id",
             ["ID", "Reference", "Created (CAT)", "Confirmed (CAT)", "Purpose", "Payer technician", "Plan", "Amount (RWF)", "Sent as", "Phone",
-             "Environment", "Status", "Reason", "MTN transaction", "Entitlement applied", "Note"],
+             "Environment", "Status", "Reason", "MTN transaction", "Entitlement applied", "Note", "Provider", "TxId (manual)", "Received (RWF)", "Reviewer note"],
             lambda r: [r["id"], r["reference_id"], d(r["created_at"]), d(r["confirmed_at"]) if r["confirmed_at"] else "", r["purpose"],
                        r["payer_name"] or "", r["plan_code"] or "", r["amount_rwf"], r["currency"], "0" + r["msisdn"][3:], r["env"], r["status"],
-                       r["reason"] or "", r["provider_tx_id"] or "", "yes" if r["entitlement_applied"] else "no", r["entitlement_note"] or ""]),
+                       r["reason"] or "", r["provider_tx_id"] or "", "yes" if r["entitlement_applied"] else "no", r["entitlement_note"] or "",
+                       r["provider"], r["txid"] or "", r["received_amount"] if r["received_amount"] is not None else "", r["review_note"] or ""]),
         "trial-claims": ("free-trial-ledger", "Free-trial claims (one-way hashes only: first 12 characters shown)",
             "SELECT c.*, t.full_name FROM trial_claims c LEFT JOIN technicians t ON t.id = c.technician_id ORDER BY c.id",
             ["ID", "Technician ID", "Account", "Source", "Trial days", "Needs review", "Note", "Claimed (CAT)",

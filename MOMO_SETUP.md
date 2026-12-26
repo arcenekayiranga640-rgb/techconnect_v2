@@ -2,7 +2,7 @@
 
 Technicians pay for a **1-Month (3,000 RWF)** or **3-Month (7,000 RWF)** plan, and clients pay **200 RWF** for 24-hour contact access,
 by approving a prompt on their own MTN phone. No codes to copy, and the plan or access is activated automatically.
-If MoMo is not configured, every page falls back to the manual instructions, so you can deploy this safely first.
+If the MTN API is not configured (or MTN's gateway is blocking us), every page falls back to the **USSD merchant code + TxId** route, which an administrator verifies. Read `PAYMENTS_RUNBOOK.md` first: it covers that route, the provider interface, the MTN sandbox block and the message for MTN support.
 
 ## 1. How it works (and why it is safe)
 1. The customer enters an MTN number and presses **Send payment request**. The server fixes the amount itself (the browser can only choose a plan), creates a payment with a unique UUID and sends `requestToPay` to MTN.
@@ -55,7 +55,8 @@ Run each case from a real browser against your deployed site. Watch Admin > MoMo
 | 7 | Rate limit | Send 4 requests for one number within 10 minutes (use a failing number so each one ends) | The 4th is refused ("Too many attempts") |
 | 8 | Lost callback | Pay, close the tab at once | Within about a minute the background job activates it; open the profile: it is **Successful** |
 | 9 | French | Switch to French and repeat 1 and 3 | All messages in French |
-| 10 | Not configured | Remove `MOMO_API_KEY`, redeploy | Plan and pay pages show the manual instructions; Admin explains what is missing |
+| 10 | Not configured | Remove `MOMO_API_KEY`, redeploy | Plan and pay pages show only the USSD + TxId route; Admin explains what is missing |
+| 11 | Gateway blocked | If MTN's WAF returns an HTML page | Payment fails with "not charged", the USSD route is offered, 3 blocks switch the PIN prompt off for 10 minutes, Admin shows the Support IDs |
 
 MTN publishes the sandbox test numbers in its portal. Their behaviour can change, so rely on the current list there, and expect some outcomes (for example "ongoing") to be slow in the sandbox.
 The automated suite proves the same cases against a mock of MTN (see section 7).
@@ -65,7 +66,7 @@ The automated suite proves the same cases against a mock of MTN (see section 7).
 2. In Render set: `MOMO_ENV=production`, `MOMO_BASE_URL` and `MOMO_TARGET_ENVIRONMENT` (exactly as MTN gave them), the production `MOMO_PRIMARY_KEY`, `MOMO_API_USER`, `MOMO_API_KEY`, `MOMO_CALLBACK_URL=https://<your host>`. `MOMO_CURRENCY` defaults to `RWF`.
 3. **Do section 6 first (persistent database).**
 4. Test connection, then make one real 3,000 RWF payment yourself and one 200 RWF access payment. Confirm the amounts appear as revenue and that MTN shows the matching transactions.
-5. Only MTN numbers (078 / 079) can receive the prompt; Airtel Money and bank users keep the manual instructions (kept under "Prefer to pay another way?").
+5. Only MTN numbers (078 / 079) can receive the prompt, and the platform is now MTN-only: the Airtel / bank instructions were removed. Customers who cannot get a prompt use the USSD + TxId route.
 
 ## 6. Before real money: persistent storage (important)
 Render's **free tier erases the project folder, including the SQLite database, on every restart or deploy**. With real payments that would erase paid subscriptions. Before going live:
@@ -85,11 +86,12 @@ The free tier is fine for **sandbox** testing.
 | `templates/my_profile.html` | Pending-payment banner and a Payments table |
 | `templates/admin/payments.html` | **NEW.** Admin payments page |
 | `templates/admin/settings.html`, `_layout.html`, `export.html` | MoMo panel, nav badge, export card |
-| `tests/momo_test.py`, `tests/core_regression_test.py` | **NEW.** Automated tests (see below) |
+| `tests/momo_test.py`, `tests/core_regression_test.py`, `tests/manual_gateway_test.py` | **NEW.** Automated tests (see below) |
+| `PAYMENTS_RUNBOOK.md`, `templates/_pay_ussd.html` | **NEW.** Runbook; the shared USSD + TxId panel |
 
 **Database:** nothing to run by hand. `momo_payments` is created automatically on start (`momo.ensure_schema`, called from `init_db` and the admin console). It holds: `reference_id` (UUID), `user_id`, `purpose` (`subscription` / `technician_access`), `plan_code`, `technician_id`, `amount_rwf`, `currency`, `msisdn`, `status` (`pending` / `successful` / `failed` / `expired`), `reason`, `provider_tx_id`, `entitlement_applied`, `created_at`, `updated_at`, `confirmed_at`, `expires_at`. Two partial UNIQUE indexes allow only one pending payment per payer and per phone number.
 
-**Tests** (no network, no real money; they run against a mock of MTN's API): from the project folder, `py tests/momo_test.py` (136 checks) and `py tests/core_regression_test.py` (45 checks). Run them after any change.
+**Tests** (no network, no real money; they run against a mock of MTN's API): from the project folder, `py tests/momo_test.py` (136 checks), `py tests/manual_gateway_test.py` (111 checks) and `py tests/core_regression_test.py` (47 checks). Run them after any change.
 
 ## 8. Limits to know
 * MoMo prompts work only for **MTN** numbers. Refunds are not automated (do them from the MTN portal).

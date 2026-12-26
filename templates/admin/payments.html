@@ -2,49 +2,106 @@
 {% from 'admin/_macros.html' import stat, csrf, pager with context %}
 {% block title %}MoMo Payments{% endblock %}
 {% block heading %}MTN MoMo Payments{% endblock %}
-{% block subheading %}Automated subscription and contact-access payments · every attempt and its outcome{% endblock %}
+{% block subheading %}PIN-prompt payments and USSD + TxId payments · every attempt, its verification and outcome{% endblock %}
 {% block actions %}
 <form method="post" action="{{ url_for('admin.payments_test_connection') }}">{{ csrf() }}<button class="btn ghost sm" type="submit">{{ icon('activity','ic-sm') }} Test connection</button></form>
 <form method="post" action="{{ url_for('admin.payments_reconcile') }}">{{ csrf() }}<button class="btn primary sm" type="submit" {{ 'disabled' if not cfg.enabled }}>{{ icon('rotate-cw','ic-sm') }} Check pending with MTN</button></form>
 <a class="btn ghost sm" href="{{ url_for('admin.export_csv', kind='momo-payments') }}">{{ icon('download','ic-sm') }} Export CSV</a>
 {% endblock %}
 {% block content %}
+{% if gw.circuit_open %}
+<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>MTN's API gateway is rejecting our requests.</strong> {{ gw.recent_blocks }} block(s) in the last 10 minutes (latest Support ID {{ gw.last_support_id or 'n/a' }}). The PIN-prompt option is switched off automatically and customers are offered the USSD + TxId route. It re-opens by itself once MTN stops blocking. Details and a ready-made message for MTN are at the bottom of this page.</div></div>
+{% endif %}
 {% if not cfg.enabled %}
-<div class="banner warn">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>MoMo is not configured, so customers see the manual payment instructions.</strong> {{ cfg.problems|join('; ') }}.</div><a class="btn ghost sm" href="{{ url_for('admin.settings') }}">Open settings</a></div>
+<div class="banner warn">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>The MTN API is not configured, so customers pay by USSD + TxId.</strong> {{ cfg.problems|join('; ') }}.</div><a class="btn ghost sm" href="{{ url_for('admin.settings') }}">Open settings</a></div>
 {% elif cfg.sandbox %}
-<div class="banner info">{{ icon('info','ic-lg') }}<div class="grow"><strong>SANDBOX mode.</strong> Test payments unlock access and plans so you can try the whole flow, but they record <strong>0 RWF</strong>, so they never touch your revenue figures. No real money moves. Currency sent to MTN: <strong>{{ cfg.currency }}</strong>.</div></div>
+<div class="banner info">{{ icon('info','ic-lg') }}<div class="grow"><strong>SANDBOX mode.</strong> Test PIN-prompt payments unlock access and plans but record <strong>0 RWF</strong>, so they never touch your revenue figures. USSD + TxId payments are always real money. Currency sent to MTN: <strong>{{ cfg.currency }}</strong>.</div></div>
 {% else %}
 <div class="banner" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46;">{{ icon('shield-check','ic-lg') }}<div class="grow"><strong>LIVE mode.</strong> Real MTN Mobile Money payments in {{ cfg.currency }}.</div></div>
 {% endif %}
-{% if stats.unapplied %}<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>{{ stats.unapplied }} payment(s) confirmed by MTN have not been applied yet.</strong> Press “Check pending with MTN”; they are also retried automatically every minute.</div></div>{% endif %}
+{% if stats.unapplied %}<div class="banner danger">{{ icon('alert-triangle','ic-lg') }}<div class="grow"><strong>{{ stats.unapplied }} confirmed payment(s) have not been applied yet.</strong> Press “Check pending with MTN”; they are also retried automatically every minute.</div></div>{% endif %}
 <div class="grid g4">
-  {{ stat('Pending', stats.pending, 'Waiting for the customer to approve', 'hourglass', 'amber') }}
+  {{ stat('Awaiting your review', stats.awaiting_review, 'USSD + TxId submissions to verify', 'shield-check', 'amber') }}
+  {{ stat('PIN prompts pending', stats.pending, 'Waiting for the customer to approve', 'hourglass', 'blue') }}
   {{ stat('Successful', stats.successful, stats.live_rwf|rwf ~ ' RWF collected live · ' ~ stats.sandbox_ok ~ ' sandbox', 'check-circle', 'green') }}
-  {{ stat('Failed', stats.failed, 'Declined, rejected or not received', 'x-circle', 'red') }}
-  {{ stat('Expired', stats.expired, 'Not approved in time (still re-checked for 24 h)', 'clock', 'slate') }}
+  {{ stat('Failed / rejected / expired', stats.failed + stats.rejected + stats.expired, stats.failed ~ ' failed · ' ~ stats.rejected ~ ' rejected · ' ~ stats.expired ~ ' expired', 'x-circle', 'red') }}
 </div>
 <div class="panel" style="margin-top:18px">
   <form class="filters" method="get">
-    <div class="field grow"><label class="lbl">Search</label><input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Reference, phone, technician or MTN transaction"></div>
-    <div class="field"><label class="lbl">Status</label><select name="status">{% for v, l in [('all','All'),('pending','Pending'),('successful','Successful'),('failed','Failed'),('expired','Expired')] %}<option value="{{ v }}" {{ 'selected' if status == v }}>{{ l }}</option>{% endfor %}</select></div>
+    <div class="field grow"><label class="lbl">Search</label><input type="search" name="q" value="{{ args.get('q','') }}" placeholder="Reference, phone, technician, TxId or MTN transaction"></div>
+    <div class="field"><label class="lbl">Status</label><select name="status">{% for v, l in [('all','All'),('awaiting_review','Awaiting review'),('pending','PIN prompt pending'),('successful','Successful'),('failed','Failed'),('rejected','Rejected'),('expired','Expired')] %}<option value="{{ v }}" {{ 'selected' if status == v }}>{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label class="lbl">Purpose</label><select name="purpose">{% for v, l in [('all','All'),('subscription','Subscription'),('technician_access','Contact access')] %}<option value="{{ v }}" {{ 'selected' if purpose == v }}>{{ l }}</option>{% endfor %}</select></div>
     <button class="btn primary" type="submit">{{ icon('filter','ic-sm') }} Filter</button><a class="btn ghost" href="{{ url_for('admin.payments') }}">Reset</a>
   </form>
-  <div class="tbl-wrap"><table><thead><tr><th>Created (CAT)</th><th>For</th><th class="right-al">Amount</th><th>Phone</th><th>Status</th><th>Outcome</th><th></th></tr></thead><tbody>
-  {% for r in rows %}<tr class="{{ 'warn' if r.status == 'pending' }}">
-    <td class="nowrap">{{ r.created_at|cat_dt }}<div class="mono muted" title="{{ r.reference_id }}">{{ r.reference_id[:8] }}</div></td>
+  <div class="tbl-wrap"><table><thead><tr><th>Created (CAT)</th><th>For</th><th class="right-al">Amount</th><th>Paid from / TxId</th><th>Status</th><th>Outcome</th><th></th></tr></thead><tbody>
+  {% for r in rows %}<tr class="{{ 'warn' if r.status in ('pending', 'awaiting_review') }}">
+    <td class="nowrap">{{ r.created_at|cat_dt }}<div class="mono muted" title="{{ r.reference_id }}">{{ r.reference_id[:8] }}</div>
+        <div><span class="badge {{ 'amber' if r.provider == 'manual_ussd_txid' else 'slate' }}">{{ 'USSD + TxId' if r.provider == 'manual_ussd_txid' else 'PIN prompt' }}</span></div></td>
     <td>{% if r.purpose == 'subscription' %}<span class="badge blue">Subscription</span> <strong>{{ r.payer_name or '(deleted)' }}</strong><div class="muted">{{ PLAN_LABELS.get(r.plan_code, r.plan_code) }} plan</div>
         {% else %}<span class="badge amber">Contact access</span><div class="muted">{{ r.target_name or 'All technicians (24h pass)' }}</div>{% endif %}</td>
     <td class="right-al nowrap"><strong>{{ r.amount_rwf|rwf }}</strong> RWF{% if r.currency != 'RWF' %}<div class="muted">sent as {{ r.currency }}</div>{% endif %}
         {% if r.env != 'production' %}<div><span class="badge amber">sandbox</span></div>{% endif %}</td>
-    <td class="mono">0{{ r.msisdn[3:] }}</td>
-    <td>{% if r.status == 'successful' %}<span class="badge green">Successful</span>{% elif r.status == 'pending' %}<span class="badge blue">Pending</span>{% elif r.status == 'expired' %}<span class="badge amber">Expired</span>{% else %}<span class="badge red">Failed</span>{% endif %}
+    <td class="mono">0{{ r.msisdn[3:] }}{% if r.txid %}<div><strong>{{ r.txid }}</strong></div>{% endif %}</td>
+    <td>{% if r.status == 'successful' %}<span class="badge green">Successful</span>{% elif r.status == 'awaiting_review' %}<span class="badge amber">Awaiting review</span>{% elif r.status == 'pending' %}<span class="badge blue">Pending</span>{% elif r.status == 'expired' %}<span class="badge amber">Expired</span>{% elif r.status == 'rejected' %}<span class="badge red">Rejected</span>{% else %}<span class="badge red">Failed</span>{% endif %}
         {% if r.confirmed_at %}<div class="muted">{{ r.confirmed_at|cat_dt }}</div>{% endif %}</td>
     <td>{% if r.status == 'successful' %}{% if r.entitlement_applied %}<span class="badge green">{{ icon('check','ic-sm') }} Applied</span>{% else %}<span class="badge red">Not applied yet</span>{% endif %}
-        <div class="muted">{{ r.entitlement_note or '' }}</div>{% if r.provider_tx_id %}<div class="mono muted">MTN {{ r.provider_tx_id }}</div>{% endif %}
+        <div class="muted">{{ r.entitlement_note or '' }}</div>{% if r.provider_tx_id and r.provider != 'manual_ussd_txid' %}<div class="mono muted">MTN {{ r.provider_tx_id }}</div>{% endif %}
+        {% if r.received_amount is not none %}<div class="muted">Seen in statement: {{ r.received_amount|rwf }} RWF</div>{% endif %}
+        {% elif r.status == 'awaiting_review' %}<span class="muted">Check TxId <strong class="mono">{{ r.txid }}</strong> in your MoMo statement</span>
+        {% elif r.status == 'rejected' %}<span class="muted">{{ r.review_note or r.reason }}</span>
         {% elif r.reason %}<span class="muted">{{ r.reason }}</span>{% else %}<span class="muted">Waiting…</span>{% endif %}</td>
-    <td class="right-al">{% if r.status in ('pending', 'expired') or (r.status == 'successful' and not r.entitlement_applied) %}<form method="post" action="{{ url_for('admin.payment_recheck', ref=r.reference_id) }}" style="display:inline">{{ csrf() }}<button class="btn ghost sm" type="submit" {{ 'disabled' if not cfg.enabled }}>Re-check</button></form>{% endif %}</td></tr>
+    <td class="right-al" style="min-width:230px">
+      {% if r.status == 'awaiting_review' %}
+      <details class="act"><summary class="btn success sm">Approve</summary>
+        <form method="post" action="{{ url_for('admin.payment_approve', ref=r.reference_id) }}">{{ csrf() }}
+          <p class="muted" style="margin:8px 0">Find TxId <strong class="mono">{{ r.txid }}</strong> (paid from <span class="mono">0{{ r.msisdn[3:] }}</span>) in your MoMo statement first.</p>
+          <label class="lbl">Amount you saw (RWF)</label><input type="number" name="received_amount" min="0" value="{{ r.amount_rwf }}" required>
+          <label class="lbl">Note (optional)</label><input type="text" name="note" maxlength="200">
+          <button class="btn success sm" type="submit" style="margin-top:8px">Confirm approval</button></form></details>
+      <details class="act"><summary class="btn danger sm">Reject</summary>
+        <form method="post" action="{{ url_for('admin.payment_reject', ref=r.reference_id) }}">{{ csrf() }}
+          <label class="lbl">Reason shown to the customer</label><input type="text" name="reason" maxlength="200" placeholder="e.g. TxId not found in our statement">
+          <button class="btn danger sm" type="submit" style="margin-top:8px">Confirm rejection</button></form></details>
+      {% elif r.status in ('pending', 'expired') or (r.status == 'successful' and not r.entitlement_applied) %}<form method="post" action="{{ url_for('admin.payment_recheck', ref=r.reference_id) }}" style="display:inline">{{ csrf() }}<button class="btn ghost sm" type="submit" {{ 'disabled' if not cfg.enabled }}>Re-check</button></form>{% endif %}</td></tr>
   {% else %}<tr><td colspan="7" class="empty">No MoMo payments match.</td></tr>{% endfor %}</tbody></table></div>
   {{ pager(pg) }}
 </div>
+
+<div class="grid g2" style="align-items:start">
+  <div class="panel"><div class="panel-h"><h2>MTN API gateway</h2></div><div class="panel-b">
+    <dl class="kv">
+      <dt>Status</dt><dd>{% if gw.circuit_open %}<span class="badge red">Blocked: PIN prompt off</span>{% elif gw.total_blocks %}<span class="badge amber">Recovered ({{ gw.total_blocks }} past block(s))</span>{% else %}<span class="badge green">No blocks recorded</span>{% endif %}</dd>
+      <dt>Last block</dt><dd>{{ gw.last_at|cat_dt if gw.last_at else '—' }}</dd>
+      <dt>Last Support ID</dt><dd class="mono">{{ gw.last_support_id or '—' }}</dd>
+      <dt>Our User-Agent</dt><dd class="mono" style="font-size:.78rem">{{ cfg.user_agent }}</dd>
+    </dl>
+    <p class="muted" style="font-size:.78rem;margin-top:10px">A reply that is not JSON (for example an HTML “Request Rejected” page, even with HTTP 200) is never treated as a payment result: it is recorded here and the customer is offered the USSD route.</p>
+    <div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th>When (CAT) and request</th><th>Support ID</th></tr></thead><tbody>
+    {% for i in incidents %}<tr><td class="nowrap">{{ i.created_at|cat_dt }}<div class="mono muted" style="font-size:.72rem">{{ i.endpoint }} · HTTP {{ i.http_status }}</div></td><td class="mono nowrap" style="font-size:.8rem"><strong>{{ i.support_id or '—' }}</strong></td></tr>
+    {% else %}<tr><td colspan="2" class="empty">No gateway blocks recorded.</td></tr>{% endfor %}</tbody></table></div>
+  </div></div>
+  <div class="panel"><div class="panel-h"><h2>Payment providers</h2></div><div class="panel-b">
+    <dl class="kv">
+    {% for p in providers %}<dt>{{ p.label }}</dt><dd>{% if p.ready %}<span class="badge green">Ready</span>{% else %}<span class="badge slate">Not active</span>{% endif %}
+      <span class="muted" style="font-size:.76rem">{{ 'admin review' if p.review else ('push' if p.push else '') }}{{ ' · polling' if p.polling }}{{ ' · webhook' if p.webhook }}</span></dd>{% endfor %}
+      <dt>USSD merchant code</dt><dd class="mono">{{ cfg.merchant_ussd }}</dd>
+    </dl>
+    <p class="muted" style="font-size:.78rem;margin-top:10px">Approving a USSD payment grants the plan or access exactly once and locks the TxId, so it can never unlock anything again.</p>
+  </div></div>
+</div>
+
+<div class="panel"><div class="panel-h"><h2>Message for MTN MoMo Developer Support</h2><span class="sub">Built from the incidents recorded above · contains no credentials</span></div><div class="panel-b">
+  <textarea id="esc-text" readonly rows="16" style="width:100%;font-family:monospace;font-size:.8rem;padding:12px;border:1px solid #e2e8f0;border-radius:8px">{{ escalation }}</textarea>
+  <p style="margin-top:10px"><button type="button" class="btn ghost sm" id="esc-copy">{{ icon('copy','ic-sm') }} Copy message</button></p>
+</div></div>
+<style>
+details.act{display:block;margin:0 0 6px;text-align:left}details.act summary{list-style:none;display:inline-block;cursor:pointer}
+details.act summary::-webkit-details-marker{display:none}
+details.act form{margin-top:8px;padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+details.act input{width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;box-sizing:border-box}
+</style>
+<script>
+(function(){var b=document.getElementById('esc-copy'),t=document.getElementById('esc-text');if(!b||!t)return;
+ b.addEventListener('click',function(){t.select();try{document.execCommand('copy')}catch(e){}var o=b.innerHTML;b.textContent='Copied';setTimeout(function(){b.innerHTML=o},1500)})})();
+</script>
 {% endblock %}

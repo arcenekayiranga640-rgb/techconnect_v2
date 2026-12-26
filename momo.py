@@ -28,6 +28,8 @@ Environment variables
 Sandbox set-up helper:  MOMO_PRIMARY_KEY=... MOMO_CALLBACK_URL=https://your-site python momo.py provision-sandbox
 """
 import base64
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -41,7 +43,7 @@ import urllib.request
 import uuid
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import admin_portal as ap
 
@@ -52,6 +54,11 @@ NOT_FOUND_GIVE_UP_SECONDS = 90     # MTN never heard of the reference -> failed
 RATE_LIMIT_PER_PHONE = 3           # initiations per phone per 10 minutes
 RATE_LIMIT_PER_IP = 8              # initiations per IP per 10 minutes
 PURPOSES = ("subscription", "technician_access")
+USER_AGENT = "TechConnect-Payments/1.0"
+DEFAULT_MERCHANT_USSD = "*182*8*1*1578942#"   # Rwanda MoMoPay merchant dial string (static merchant code, NOT a per-invoice code)
+GATEWAY_BLOCK_THRESHOLD = 3        # this many gateway blocks ...
+GATEWAY_BLOCK_WINDOW_MIN = 10      # ... within this many minutes switch the push (API) option off
+MANUAL_REVIEW_DAYS = 7
 
 log = logging.getLogger("techconnect.momo")
 if not log.handlers:
@@ -138,7 +145,8 @@ def public_config():
     return {"env": c["env"], "sandbox": c["sandbox"], "base_url": c["base_url"], "target_environment": c["target_environment"],
             "currency": c["currency"], "callback_url": c["callback_url"], "pending_minutes": c["pending_minutes"],
             "primary_key": mask(c["primary_key"]), "api_user": mask(c["api_user"]), "api_key": "set" if c["api_key"] else "",
-            "problems": problems, "enabled": not problems}
+            "problems": problems, "enabled": not problems, "merchant_ussd": merchant_ussd(), "manual_enabled": manual_enabled(),
+            "user_agent": USER_AGENT}
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -152,22 +160,45 @@ class MomoConfigError(Exception):
     """MTN rejected our credentials."""
 
 
+class MomoGatewayBlocked(Exception):
+    """MTN's gateway / WAF answered with an HTML page instead of JSON.  Typically HTTP 200 'Request Rejected ... Your
+    support ID is: ...'.  It is NEVER a success and never parsed as one: the request was not processed by MTN's API."""
+
+    def __init__(self, http_status, endpoint, support_id="", sample=""):
+        super().__init__(f"MTN gateway returned a non-JSON page (HTTP {http_status}) for {endpoint}"
+                         + (f", support ID {support_id}" if support_id else ""))
+        self.http_status, self.endpoint, self.support_id, self.sample = http_status, endpoint, support_id, sample
+
+
+_SUPPORT_ID_RE = re.compile(r"support\s*id\s*(?:is)?\s*[:#]?\s*(\d{8,})", re.I)
+
+
 def _http(method, url, headers, body=None, timeout=20):
+    """One HTTP call.  -> (status, parsed_json).  Raises MomoGatewayBlocked if the answer is not JSON (e.g. a WAF block page),
+    MomoNetworkError if the request could not be completed."""
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    hdrs = {"User-Agent": "TechConnect-MoMo/1.0", "Accept": "application/json", **(headers or {})}; req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
+    h = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    h.update(headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", "replace")
-            status = resp.status
+            status, ctype = resp.status, resp.headers.get("Content-Type", "")
     except urllib.error.HTTPError as e:
-        status, raw = e.code, e.read().decode("utf-8", "replace")
+        status, raw, ctype = e.code, e.read().decode("utf-8", "replace"), (e.headers.get("Content-Type", "") if e.headers else "")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         raise MomoNetworkError(f"{e.__class__.__name__}: {e}") from None
+    path = urlparse(url).path
+    if not raw.strip():
+        return status, {}
     try:
-        parsed = json.loads(raw) if raw.strip() else {}
+        parsed = json.loads(raw)
     except ValueError:
-        parsed = {"raw": raw[:300]}
-    return status, parsed
+        m_ = _SUPPORT_ID_RE.search(raw)
+        raise MomoGatewayBlocked(status, path, m_.group(1) if m_ else "", re.sub(r"\s+", " ", raw)[:160]) from None
+    if "html" in ctype.lower():
+        raise MomoGatewayBlocked(status, path, "", "JSON body served as text/html")
+    return status, parsed if isinstance(parsed, dict) else {"value": parsed}
 
 
 _token_cache = {}                       # (base_url, api_user) -> {"value", "expires"}
@@ -265,20 +296,20 @@ def ensure_schema(conn):
     conn.executescript("""
     CREATE TABLE IF NOT EXISTS momo_payments (
         id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-        reference_id        TEXT NOT NULL UNIQUE,         -- UUID sent to MTN as X-Reference-Id (idempotency key)
+        reference_id        TEXT NOT NULL UNIQUE,         -- UUID: the payment-intent id (also MTN's X-Reference-Id)
         purpose             TEXT NOT NULL,                -- subscription | technician_access
         user_id             INTEGER,                      -- the paying technician (subscriptions)
         technician_id       INTEGER,                      -- the technician whose contacts were being unlocked (access, optional)
         plan_code           TEXT,                         -- 1-month | 3-month (subscriptions)
         amount_rwf          INTEGER NOT NULL,
         currency            TEXT NOT NULL,                -- currency actually sent to MTN (RWF live, EUR in the sandbox)
-        msisdn              TEXT NOT NULL,                -- 2507XXXXXXXX
+        msisdn              TEXT NOT NULL,                -- payer's number, 2507XXXXXXXX
         env                 TEXT NOT NULL DEFAULT 'sandbox',
-        status              TEXT NOT NULL DEFAULT 'pending',   -- pending | successful | failed | expired
+        status              TEXT NOT NULL DEFAULT 'pending',   -- pending | awaiting_review | successful | failed | expired | rejected
         provider_status     TEXT,
         reason              TEXT,
         provider_tx_id      TEXT,
-        provider_state      TEXT NOT NULL DEFAULT 'creating',  -- creating | requested | unknown | rejected
+        provider_state      TEXT NOT NULL DEFAULT 'creating',  -- creating | requested | unknown | rejected | submitted
         dedupe_key          TEXT,
         entitlement_applied INTEGER NOT NULL DEFAULT 0,
         entitlement_note    TEXT,
@@ -291,12 +322,34 @@ def ensure_schema(conn):
         confirmed_at        TEXT,
         expires_at          TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS momo_events (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind        TEXT NOT NULL,            -- gateway_blocked | ...
+        endpoint    TEXT,
+        http_status INTEGER,
+        support_id  TEXT,
+        detail      TEXT,
+        created_at  TEXT NOT NULL
+    );
+    """)
+    have = {r[1] for r in conn.execute("PRAGMA table_info(momo_payments)")}
+    for col, ddl in (("provider", "TEXT NOT NULL DEFAULT 'mtn_api'"),      # mtn_api | manual_ussd_txid | webhook_aggregator
+                     ("txid", "TEXT"),                                     # the TxId a customer typed (manual flow)
+                     ("received_amount", "INTEGER"),                       # what the admin saw in the MoMo statement
+                     ("submitted_at", "TEXT"), ("reviewed_at", "TEXT"), ("review_note", "TEXT")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE momo_payments ADD COLUMN {col} {ddl}")
+    conn.executescript("""
     -- one attempt per payer+purpose AND one per phone+purpose may be pending at a time (double-click / refresh proof)
     CREATE UNIQUE INDEX IF NOT EXISTS ux_momo_pending_owner ON momo_payments(dedupe_key) WHERE status = 'pending';
     CREATE UNIQUE INDEX IF NOT EXISTS ux_momo_pending_msisdn ON momo_payments(msisdn, purpose) WHERE status = 'pending';
+    -- manual flow: one open submission per payer+purpose, and a TxId can back at most one live payment, ever
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_momo_review_owner ON momo_payments(dedupe_key) WHERE status = 'awaiting_review';
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_momo_txid ON momo_payments(txid) WHERE txid IS NOT NULL AND status NOT IN ('rejected', 'failed');
     CREATE INDEX IF NOT EXISTS idx_momo_status ON momo_payments(status, created_at);
     CREATE INDEX IF NOT EXISTS idx_momo_user ON momo_payments(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_momo_msisdn ON momo_payments(msisdn, created_at);
+    CREATE INDEX IF NOT EXISTS idx_momo_events ON momo_events(kind, created_at);
     """)
     conn.commit()
 
@@ -350,6 +403,8 @@ def start_payment(conn, purpose, phone, *, owner_key, user_id=None, plan_code=No
     cfg = config()
     if config_problems(cfg):
         return {"ok": False, "error": "disabled"}
+    if circuit_open(conn):                       # MTN's gateway has been rejecting us: do not keep hammering it
+        return {"ok": False, "error": "gateway_blocked"}
     if purpose not in PURPOSES:
         return {"ok": False, "error": "invalid_purpose"}
     amount = price_for(purpose, plan_code)
@@ -422,6 +477,10 @@ def _initiate(conn, row):
         log.error("payment %s not sent: %s", row["reference_id"], e)
         _set(conn, row["reference_id"], status="failed", provider_state="rejected", reason="AUTH_FAILED")
         return
+    except MomoGatewayBlocked as e:
+        _record_block(conn, e)           # MTN's gateway refused the request before its API saw it: nothing was charged
+        _set(conn, row["reference_id"], status="failed", provider_state="rejected", reason="GATEWAY_BLOCKED")
+        return
     except MomoNetworkError as e:
         log.warning("payment %s: could not confirm that MTN received the request (%s); will verify by status check", row["reference_id"], e)
         _set(conn, row["reference_id"], provider_state="unknown")
@@ -436,7 +495,7 @@ def _initiate(conn, row):
         code = ""
         if isinstance(body, dict):
             code = str(body.get("code") or body.get("message") or "")[:60]
-        log.error("payment %s rejected by MTN: HTTP %s %s body=%r currency=%s msisdn=%s", row["reference_id"], status, code, body, row["currency"], row["msisdn"])
+        log.error("payment %s rejected by MTN: HTTP %s %s", row["reference_id"], status, code)
         _set(conn, row["reference_id"], status="failed", provider_state="rejected", reason=code or f"HTTP_{status}")
 
 
@@ -467,7 +526,9 @@ def refresh(conn, reference_id, force=False):
     if row["status"] == "successful":
         _ensure_entitlement(conn, row)                      # self-healing if a crash happened between the two steps
         return get_payment(conn, reference_id)
-    if row["status"] == "failed":
+    if row["status"] in ("failed", "rejected", "awaiting_review"):
+        return row                                           # manual submissions wait for an administrator
+    if not _provider(row).supports_polling:
         return row
     if row["status"] == "expired":
         created = ap.from_db(row["created_at"])
@@ -486,7 +547,12 @@ def refresh(conn, reference_id, force=False):
             return row
 
     try:
-        result = get_provider_status(reference_id)
+        result = _provider(row).check(conn, row)
+    except MomoGatewayBlocked as e:                          # an HTML page is never an answer: keep waiting, record the incident
+        _record_block(conn, e)
+        conn.execute("UPDATE momo_payments SET last_checked_at = ?, checks = checks + 1 WHERE reference_id = ?", (_db(now), reference_id))
+        conn.commit()
+        return _expire_if_due(conn, get_payment(conn, reference_id), now)
     except (MomoNetworkError, MomoConfigError) as e:
         log.warning("status check for %s failed: %s", reference_id, e)
         conn.execute("UPDATE momo_payments SET last_checked_at = ?, checks = checks + 1 WHERE reference_id = ?", (_db(now), reference_id))
@@ -529,14 +595,17 @@ def _expire_if_due(conn, row, now):
     return row
 
 
-def _apply_success(conn, reference_id, tx_id):
-    """MTN confirmed.  Mark successful and grant the entitlement EXACTLY ONCE, in one transaction."""
+def _finalize(conn, reference_id, tx_id, from_states, extra=None):
+    """Mark a payment successful and grant the entitlement EXACTLY ONCE, in one transaction.  -> True if THIS call made
+    the status change (False when another worker / click already did)."""
     now = _db()
+    extra = extra or {}
+    sets = "status = 'successful', reason = NULL, provider_tx_id = ?, confirmed_at = COALESCE(confirmed_at, ?), updated_at = ?"
+    sets += "".join(f", {k} = ?" for k in extra)
+    marks = ",".join("?" * len(from_states))
     try:
-        conn.execute(
-            """UPDATE momo_payments SET status = 'successful', reason = NULL, provider_tx_id = ?, confirmed_at = COALESCE(confirmed_at, ?),
-                                        updated_at = ? WHERE reference_id = ? AND status IN ('pending', 'expired')""",
-            (tx_id or None, now, now, reference_id))
+        changed = conn.execute(f"UPDATE momo_payments SET {sets} WHERE reference_id = ? AND status IN ({marks})",
+                               (tx_id or None, now, now, *extra.values(), reference_id, *from_states)).rowcount == 1
         claimed = conn.execute("UPDATE momo_payments SET entitlement_applied = 1 WHERE reference_id = ? AND status = 'successful' AND entitlement_applied = 0",
                                (reference_id,)).rowcount == 1
         if claimed:
@@ -545,15 +614,20 @@ def _apply_success(conn, reference_id, tx_id):
             conn.execute("UPDATE momo_payments SET entitlement_note = ?, unlock_id = ? WHERE reference_id = ?", (note, unlock_id, reference_id))
             log.info("payment %s SUCCESSFUL: %s", reference_id, note)
         conn.commit()
+        return changed
     except Exception:
         conn.rollback()
-        log.exception("could not apply payment %s (it stays pending and will be retried)", reference_id)
+        log.exception("could not apply payment %s (it stays unapplied and will be retried)", reference_id)
         raise
+
+
+def _apply_success(conn, reference_id, tx_id):
+    return _finalize(conn, reference_id, tx_id, ("pending", "expired"))
 
 
 def _ensure_entitlement(conn, row):
     if not row["entitlement_applied"]:
-        _apply_success(conn, row["reference_id"], row["provider_tx_id"])
+        _finalize(conn, row["reference_id"], row["provider_tx_id"], ("successful",))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -579,8 +653,10 @@ def _grant_subscription(conn, row):
     conn.execute(
         """INSERT INTO subscription_payments (technician_id, technician_name, plan, amount, method, reference, note, period_start, period_end, granted_by)
            VALUES (?,?,?,?,?,?,?,?,?, 'momo')""",
-        (t["id"], t["full_name"], row["plan_code"], 0 if sandbox else row["amount_rwf"], "momo_sandbox" if sandbox else "momo",
-         (row["provider_tx_id"] or row["reference_id"])[:60], "SANDBOX test payment (no real money)" if sandbox else "MTN MoMo (automated)",
+        (t["id"], t["full_name"], row["plan_code"], 0 if sandbox else row["amount_rwf"],
+         "momo_sandbox" if sandbox else ("momo_manual" if row["provider"] == "manual_ussd_txid" else "momo"),
+         (row["provider_tx_id"] or row["reference_id"])[:60],
+         "SANDBOX test payment (no real money)" if sandbox else ("MTN MoMo USSD, TxId verified by an administrator" if row["provider"] == "manual_ussd_txid" else "MTN MoMo (automated)"),
          _db(start), _db(end)))
     return f"{plan['label']} plan active until {ap.fmt_date(_db(end))}", None
 
@@ -630,6 +706,305 @@ def reconcile(conn, limit=50):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
+# 8b. GATEWAY INCIDENTS + CIRCUIT BREAKER
+# ══════════════════════════════════════════════════════════════════════════════
+def record_event(conn, kind, *, endpoint="", http_status=None, support_id="", detail=""):
+    conn.execute("INSERT INTO momo_events (kind, endpoint, http_status, support_id, detail, created_at) VALUES (?,?,?,?,?,?)",
+                 (kind, endpoint, http_status, support_id, (detail or "")[:200], _db()))
+    conn.commit()
+
+
+def _record_block(conn, exc):
+    log.error("MTN gateway blocked %s (HTTP %s, support ID %s): %s", exc.endpoint, exc.http_status, exc.support_id or "n/a", exc.sample)
+    record_event(conn, "gateway_blocked", endpoint=exc.endpoint, http_status=exc.http_status, support_id=exc.support_id, detail=exc.sample)
+
+
+def recent_blocks(conn, minutes=GATEWAY_BLOCK_WINDOW_MIN):
+    since = _db(_now() - timedelta(minutes=minutes))
+    return conn.execute("SELECT COUNT(*) FROM momo_events WHERE kind = 'gateway_blocked' AND created_at >= ?", (since,)).fetchone()[0]
+
+
+def circuit_open(conn):
+    """True while MTN's gateway keeps rejecting us.  The push option is then hidden and the USSD path is offered instead."""
+    return recent_blocks(conn) >= GATEWAY_BLOCK_THRESHOLD
+
+
+def api_available(conn):
+    return enabled() and not circuit_open(conn)
+
+
+def gateway_status(conn):
+    last = conn.execute("SELECT * FROM momo_events WHERE kind = 'gateway_blocked' ORDER BY id DESC LIMIT 1").fetchone()
+    return {"circuit_open": circuit_open(conn), "recent_blocks": recent_blocks(conn),
+            "total_blocks": conn.execute("SELECT COUNT(*) FROM momo_events WHERE kind = 'gateway_blocked'").fetchone()[0],
+            "last_at": last["created_at"] if last else None, "last_support_id": last["support_id"] if last else None}
+
+
+def recent_incidents(conn, limit=10):
+    return conn.execute("SELECT * FROM momo_events WHERE kind = 'gateway_blocked' ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+
+
+def escalation_message(conn, extra_support_ids=()):
+    """A ready-to-send message for MTN MoMo Developer Support, built from what this server really recorded.  No secrets."""
+    c = config()
+    inc = recent_incidents(conn, 10)
+    lines = [f"  - {i['created_at']} UTC  {i['endpoint']}  HTTP {i['http_status']}  Support ID: {i['support_id'] or 'n/a'}" for i in inc]
+    lines += [f"  - (reported manually)  Support ID: {sid}" for sid in extra_support_ids]
+    return "\n".join([
+        "Subject: Sandbox API gateway returns HTTP 200 'Request Rejected' (HTML) for valid subscription key - Support IDs attached",
+        "",
+        "Hello MTN MoMo Developer Support,",
+        "",
+        "Calls to the Collection API authenticate correctly at the API management layer, but the gateway then answers with an HTML",
+        "'Request Rejected' page (HTTP 200, Content-Type text/html, ~247 bytes) instead of JSON. Please look up the Support IDs below in",
+        "your WAF logs and tell us which rule or violation rejected the requests, and what we must change.",
+        "",
+        f"Environment : {c['env']}   Host: {urlparse(c['base_url']).netloc or '(not set)'}   X-Target-Environment: {c['target_environment'] or '(not set)'}   Currency: {c['currency']}",
+        "Product     : Collection (token, requesttopay, requesttopay status)",
+        f"Client      : Python / Flask server (User-Agent: {USER_AGENT}) and a local curl test; both rejected",
+        "",
+        "What we observed (no credentials included):",
+        "  1. POST /collection/token/ without Content-Length -> 411 Length Required (expected).",
+        "  2. POST /collection/token/ with Content-Length: 0 and an INVALID subscription key -> 401 JSON from API Management (request reaches APIM).",
+        "  3. Same request with our VALID subscription key (before and after rotating it) -> HTTP 200 text/html 'Request Rejected' + Support ID.",
+        "  4. Same result from two unrelated networks (a Rwanda residential connection and a cloud host), and for requesttopay as well.",
+        "",
+        "Support IDs:",
+        *(lines or ["  (none recorded yet)"]),
+        "",
+        "Questions:",
+        "  a) Which WAF rule / violation do these Support IDs correspond to?",
+        "  b) Does the sandbox WAF restrict server-to-server or cloud IP ranges, or need our outbound IP allow-listed?",
+        "  c) We are in Rwanda: should our subscription come from momodeveloper.mtn.co.rw rather than momodeveloper.mtn.com, and which sandbox base URL applies?",
+        "  d) Are any request headers required or forbidden for these endpoints?",
+        "",
+        "Thank you. We can provide exact UTC timestamps and our outbound IP privately.",
+    ])
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 8c. PAYMENT PROVIDERS (one interface, swappable adapters)
+# ══════════════════════════════════════════════════════════════════════════════
+class PaymentProvider:
+    """What the rest of the app needs from a way of being paid.  /pay, the status page and the admin console only talk to
+    this interface (through momo.py), so changing how a payment is verified never means rewriting them.
+
+    initiate(conn, row): start collecting (push prompt, redirect, ...) -- may do nothing.
+    check(conn, row)   : ask the provider for the truth -> {'status': PENDING|SUCCESSFUL|FAILED|NOT_FOUND, 'reason', 'tx_id',
+                         'amount', 'currency', 'external_id'}.  Only providers with supports_polling are ever asked.
+    A provider can NEVER grant an entitlement itself: the state machine does that, after verifying amount and currency."""
+    name = "base"
+    label = ""
+    supports_push = False
+    supports_polling = False
+    supports_webhook = False
+    needs_admin_review = False
+
+    def is_ready(self, conn=None):
+        return False
+
+    def initiate(self, conn, row):
+        raise NotImplementedError
+
+    def check(self, conn, row):
+        raise NotImplementedError
+
+
+class MtnApiProvider(PaymentProvider):
+    """MTN MoMo Collection API (sandbox or production): PIN prompt on the customer's phone, verified by polling MTN."""
+    name = "mtn_api"
+    label = "MTN MoMo API (PIN prompt)"
+    supports_push = True
+    supports_polling = True
+    supports_webhook = True          # MTN's callback is unsigned: it only triggers a check
+
+    def is_ready(self, conn=None):
+        return enabled() and (conn is None or not circuit_open(conn))
+
+    def initiate(self, conn, row):
+        _initiate(conn, row)
+
+    def check(self, conn, row):
+        return get_provider_status(row["reference_id"])
+
+
+class ManualUssdProvider(PaymentProvider):
+    """The customer pays the merchant code by USSD and types the TxId; an administrator checks it against the MoMo statement."""
+    name = "manual_ussd_txid"
+    label = "USSD merchant code + TxId (administrator approval)"
+    needs_admin_review = True
+
+    def is_ready(self, conn=None):
+        return manual_enabled()
+
+    def initiate(self, conn, row):
+        return None                   # nothing to send: the customer dials the merchant code
+
+    def check(self, conn, row):
+        return {"status": "AWAITING_REVIEW", "reason": "", "tx_id": row["txid"] or "", "amount": None, "currency": "", "external_id": ""}
+
+
+class WebhookAggregatorProvider(PaymentProvider):
+    """SKELETON for a licensed payment aggregator that sends SIGNED webhooks (Mulla, Flutterwave, ...).  It is fail-closed:
+    not ready unless AGGREGATOR_ENABLED=1 and its settings exist, and initiate()/check() must be written for the chosen
+    aggregator.  What is already here and safe to reuse: constant-time HMAC-SHA256 signature verification."""
+    name = "webhook_aggregator"
+    label = "Payment aggregator (signed webhooks)"
+    supports_push = True
+    supports_polling = True
+    supports_webhook = True
+
+    @staticmethod
+    def verify_signature(secret, raw_body, signature):
+        if not secret or not signature:
+            return False
+        expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, signature.strip().lower().replace("sha256=", ""))
+
+    def is_ready(self, conn=None):
+        return _env("AGGREGATOR_ENABLED") == "1" and bool(_env("AGGREGATOR_API_KEY") and _env("AGGREGATOR_WEBHOOK_SECRET") and _env("AGGREGATOR_BASE_URL"))
+
+    def initiate(self, conn, row):
+        raise NotImplementedError("Implement against your aggregator's API (create the charge, store its id).")
+
+    def check(self, conn, row):
+        raise NotImplementedError("Implement against your aggregator's status endpoint, mapping to PENDING / SUCCESSFUL / FAILED.")
+
+
+PROVIDERS = {p.name: p for p in (MtnApiProvider(), ManualUssdProvider(), WebhookAggregatorProvider())}
+
+
+def _provider(row):
+    name = row["provider"] if "provider" in row.keys() else "mtn_api"
+    return PROVIDERS.get(name) or PROVIDERS["mtn_api"]
+
+
+def provider_overview(conn=None):
+    return [{"name": p.name, "label": p.label, "ready": p.is_ready(conn), "push": p.supports_push, "polling": p.supports_polling,
+             "webhook": p.supports_webhook, "review": p.needs_admin_review} for p in PROVIDERS.values()]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 8d. MANUAL FLOW: pay the merchant USSD code, submit the TxId, an administrator verifies it
+# ══════════════════════════════════════════════════════════════════════════════
+def manual_enabled():
+    return _env("MOMO_MANUAL_ENABLED", "1").lower() not in ("0", "false", "no", "off")
+
+
+def merchant_ussd():
+    """The static MoMoPay merchant dial string.  Overridable with MOMO_MERCHANT_USSD, but only if it really looks like a
+    USSD string (it is placed in a link and a script, so nothing else is ever allowed through)."""
+    val = _env("MOMO_MERCHANT_USSD")
+    if val and re.fullmatch(r"\*[0-9*]{2,40}#", val):
+        return val
+    if val:
+        log.warning("MOMO_MERCHANT_USSD is not a valid USSD string; using the default")
+    return DEFAULT_MERCHANT_USSD
+
+
+def ussd_tel_uri(code=None):
+    return "tel:" + quote(code or merchant_ussd(), safe="*")          # '#' must travel as %23
+
+
+def txid_in_use(conn, tx, exclude_ref=None):
+    """Where has this TxId already been used?  -> None or a short label.  A TxId can back exactly one payment, ever."""
+    r = conn.execute("SELECT reference_id FROM momo_payments WHERE (txid = ? OR provider_tx_id = ?) AND status NOT IN ('rejected', 'failed')"
+                     + (" AND reference_id != ?" if exclude_ref else ""), (tx, tx, exclude_ref) if exclude_ref else (tx, tx)).fetchone()
+    if r:
+        return "payment"
+    if conn.execute("SELECT 1 FROM unlock_ledger WHERE tnx_code = ?", (tx,)).fetchone():
+        return "access"
+    if conn.execute("SELECT 1 FROM subscription_payments WHERE reference = ?", (tx,)).fetchone():
+        return "subscription"
+    return None
+
+
+def start_manual(conn, purpose, payer_phone, txid, *, owner_key, user_id=None, plan_code=None, technician_id=None, ip=None):
+    """Record a customer's TxId as a payment intent AWAITING REVIEW.  Nothing is unlocked here.
+    -> {'ok', 'reference_id', 'error'}   errors: manual_disabled invalid_purpose invalid_plan invalid_phone not_mtn invalid_txid
+                                                  rate_limited pending_api txid_used"""
+    if not manual_enabled():
+        return {"ok": False, "error": "manual_disabled"}
+    if purpose not in PURPOSES:
+        return {"ok": False, "error": "invalid_purpose"}
+    amount = price_for(purpose, plan_code)
+    if amount is None:
+        return {"ok": False, "error": "invalid_plan"}
+    local, msisdn, err = parse_phone(payer_phone)
+    if err:
+        return {"ok": False, "error": err}
+    tx = ap.normalize_tnx(txid)
+    if not 6 <= len(tx) <= 32:
+        return {"ok": False, "error": "invalid_txid"}
+    if ip and _recent_count(conn, "ip", ip) >= RATE_LIMIT_PER_IP:
+        return {"ok": False, "error": "rate_limited"}
+    api_key = f"{owner_key}:{purpose}"
+    if conn.execute("SELECT 1 FROM momo_payments WHERE status = 'pending' AND dedupe_key = ?", (api_key,)).fetchone():
+        return {"ok": False, "error": "pending_api"}          # a PIN prompt is still open: finish or wait for it first
+    where = txid_in_use(conn, tx)
+    if where:
+        orig = conn.execute("SELECT id FROM unlock_ledger WHERE tnx_code = ?", (tx,)).fetchone()
+        conn.execute("INSERT INTO tnx_reuse_attempts (tnx_code, client_phone, ip, original_unlock_id) VALUES (?,?,?,?)",
+                     (tx, local, ip, orig["id"] if orig else None))
+        conn.commit()
+        log.warning("TxId %s*** submitted again (already used in %s)", tx[:3], where)
+        return {"ok": False, "error": "txid_used"}
+    ref, now = str(uuid.uuid4()), _now()
+    try:
+        # a newer submission from the same customer replaces their older open one (they may have mistyped)
+        conn.execute("UPDATE momo_payments SET status = 'rejected', reason = 'SUPERSEDED', review_note = ?, reviewed_at = ?, updated_at = ? "
+                     "WHERE dedupe_key = ? AND status = 'awaiting_review'",
+                     ("Replaced by a newer submission from the customer", _db(now), _db(now), api_key + ":manual"))
+        conn.execute(
+            """INSERT INTO momo_payments (reference_id, purpose, user_id, technician_id, plan_code, amount_rwf, currency, msisdn, env, status,
+                                          provider, provider_state, txid, dedupe_key, ip, created_at, updated_at, submitted_at, expires_at)
+               VALUES (?,?,?,?,?,?, 'RWF', ?, 'production', 'awaiting_review', 'manual_ussd_txid', 'submitted', ?,?,?,?,?,?,?)""",
+            (ref, purpose, user_id, technician_id, plan_code, amount, msisdn, tx, api_key + ":manual", ip, _db(now), _db(now), _db(now),
+             _db(now + timedelta(days=MANUAL_REVIEW_DAYS))))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return {"ok": False, "error": "txid_used"}
+    log.info("manual payment %s submitted for review (%s, %s RWF)", ref, purpose, amount)
+    return {"ok": True, "reference_id": ref}
+
+
+def approve_manual(conn, reference_id, received_amount, note=""):
+    """An administrator has seen this TxId in the MoMo statement.  Grants the entitlement exactly once.
+    -> {'ok', 'error', 'already'}"""
+    row = get_payment(conn, reference_id)
+    if not row or row["provider"] != "manual_ussd_txid":
+        return {"ok": False, "error": "not_found"}
+    if row["status"] != "awaiting_review":
+        return {"ok": False, "error": "not_awaiting"}
+    try:
+        received = int(str(received_amount).replace(",", "").strip())
+    except ValueError:
+        return {"ok": False, "error": "invalid_amount"}
+    if received < row["amount_rwf"]:
+        return {"ok": False, "error": "amount_too_low"}
+    if txid_in_use(conn, row["txid"], exclude_ref=reference_id):
+        return {"ok": False, "error": "txid_used"}            # used elsewhere since it was submitted
+    changed = _finalize(conn, reference_id, row["txid"], ("awaiting_review",),
+                        extra={"received_amount": received, "reviewed_at": _db(), "review_note": (note or "")[:200]})
+    return {"ok": True, "already": not changed}
+
+
+def reject_manual(conn, reference_id, reason=""):
+    """The TxId could not be verified.  The TxId is released, so the customer can correct a typo and submit again."""
+    now = _db()
+    cur = conn.execute("UPDATE momo_payments SET status = 'rejected', reason = 'REJECTED', review_note = ?, reviewed_at = ?, updated_at = ? "
+                       "WHERE reference_id = ? AND status = 'awaiting_review' AND provider = 'manual_ussd_txid'",
+                       ((reason or "").strip()[:200] or "Could not be verified", now, now, reference_id))
+    conn.commit()
+    return {"ok": cur.rowcount == 1, "error": None if cur.rowcount == 1 else "not_awaiting"}
+
+
+def awaiting_review_count(conn):
+    return conn.execute("SELECT COUNT(*) FROM momo_payments WHERE status = 'awaiting_review'").fetchone()[0]
+
+
+# ══════════════════════════════════════════════════════════════════════════════
 # 9. READ HELPERS (profile page, admin console)
 # ══════════════════════════════════════════════════════════════════════════════
 def payments_for_technician(conn, tech_id, limit=8):
@@ -637,11 +1012,13 @@ def payments_for_technician(conn, tech_id, limit=8):
 
 
 def pending_for_technician(conn, tech_id):
-    return conn.execute("SELECT * FROM momo_payments WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1", (tech_id,)).fetchone()
+    return conn.execute("SELECT * FROM momo_payments WHERE user_id = ? AND status IN ('pending', 'awaiting_review') ORDER BY id DESC LIMIT 1", (tech_id,)).fetchone()
 
 
 def reason_key(reason):
     r = (reason or "").upper()
+    if "GATEWAY_BLOCKED" in r:
+        return "gateway"
     if "REJECT" in r or "DECLIN" in r or "CANCEL" in r:
         return "declined"
     if "EXPIRED" in r or "TIMEOUT" in r or "TIMED" in r or "NOT_APPROVED" in r:

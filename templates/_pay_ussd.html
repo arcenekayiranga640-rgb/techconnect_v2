@@ -1,0 +1,72 @@
+{# USSD merchant-code payment + TxId submission.  Used by /pay (client access) and /select-plan (technician plans).
+   Nothing is unlocked by submitting: an administrator verifies the TxId first. #}
+{% macro ussd_panel(purpose, amount, tech_id=None, plan='', phone='') %}
+<div id="pay-ussd" class="ussd-card">
+  <h3 class="ussd-h">{{ icon('smartphone', 'ic-t') }}{{ t.ussd_title }}</h3>
+  <p class="ussd-intro">{{ t.ussd_intro }}</p>
+  <div class="ussd-amount"><span>{{ t.ussd_amount_label }}</span><strong id="ussd-amount-val">{{ '{:,}'.format(amount) }} RWF</strong></div>
+  <p class="ussd-step">{{ t.ussd_step1 }}</p>
+  <div class="ussd-code-row">
+    <code id="ussd-code" translate="no">{{ merchant_ussd }}</code>
+    <button type="button" class="ussd-btn" id="ussd-copy" data-copied="{{ t.ussd_copied }}">{{ t.ussd_copy }}</button>
+    <a class="ussd-btn ussd-dial" href="{{ ussd_tel }}">{{ t.ussd_dial }}</a>
+  </div>
+  <p class="ussd-step">{{ t.ussd_step2.replace('{amount}', '<span id="ussd-amount-inline">' ~ ('{:,}'.format(amount)) ~ '</span>')|safe }}</p>
+  <p class="ussd-step">{{ t.ussd_step3 }}</p>
+  <form method="POST" action="{{ url_for('momo_manual') }}" id="ussd-form">
+    <input type="hidden" name="purpose" value="{{ purpose }}">
+    <input type="hidden" name="tech" value="{{ tech_id or '' }}">
+    <input type="hidden" name="csrf_token" value="{{ momo_csrf() }}">
+    {% if purpose == 'subscription' %}
+    <label class="ussd-radio"><input type="radio" name="plan" value="1-month" data-amount="3000" {{ 'checked' if plan != '3-month' }}> {{ t.momo_plan_1m }}</label>
+    <label class="ussd-radio"><input type="radio" name="plan" value="3-month" data-amount="7000" {{ 'checked' if plan == '3-month' }}> {{ t.momo_plan_3m }}</label>
+    {% endif %}
+    <label for="ussd-phone">{{ t.ussd_payer_label }}</label>
+    <input type="tel" id="ussd-phone" name="phone" value="{{ phone or '' }}" placeholder="{{ t.phone_placeholder }}" autocomplete="tel" required>
+    <label for="ussd-txid">{{ t.ussd_txid_label }}</label>
+    <input type="text" id="ussd-txid" name="txid" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" required style="text-transform:uppercase;" placeholder="e.g. 12345678901">
+    <p class="ussd-hint">{{ t.ussd_txid_hint }}</p>
+    <button type="submit" class="ussd-submit" id="ussd-submit">{{ t.ussd_submit }}</button>
+  </form>
+  <p class="ussd-note">{{ icon('shield-check', 'ic-t') }}{{ t.ussd_verify_note }}</p>
+</div>
+<style>
+.ussd-card{background:#fff;border:2px solid #fde68a;border-radius:12px;padding:22px 24px;margin:18px 0;}
+.ussd-h{margin:0 0 8px;color:#0F172A;font-size:1.05rem;}
+.ussd-intro{color:#64748b;font-size:0.86rem;line-height:1.6;margin:0 0 14px;}
+.ussd-amount{display:flex;justify-content:space-between;align-items:center;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:0.9rem;color:#92400e;}
+.ussd-amount strong{font-size:1.25rem;color:#78350f;}
+.ussd-step{font-weight:600;font-size:0.86rem;color:#334155;margin:14px 0 6px;}
+.ussd-code-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.ussd-code-row code{background:#0F172A;color:#fbbf24;font-size:1.05rem;padding:10px 14px;border-radius:8px;letter-spacing:0.5px;user-select:all;}
+.ussd-btn{background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;border-radius:8px;padding:9px 14px;font-weight:600;font-size:0.82rem;cursor:pointer;text-decoration:none;}
+.ussd-dial{background:#2563EB;color:#fff;border-color:#2563EB;}
+#ussd-form label{display:block;font-weight:600;font-size:0.84rem;color:#334155;margin:12px 0 6px;}
+#ussd-form input[type=tel],#ussd-form input[type=text]{width:100%;padding:11px 14px;border:1px solid #cbd5e1;border-radius:8px;font-size:0.95rem;box-sizing:border-box;}
+#ussd-form .ussd-radio{display:flex;align-items:center;gap:10px;border:1px solid #e2e8f0;border-radius:8px;padding:9px 14px;margin:0 0 8px;font-weight:500;cursor:pointer;}
+#ussd-form .ussd-radio input{width:auto;margin:0;}
+#ussd-txid::placeholder{text-transform:none;}
+.ussd-hint{color:#94a3b8;font-size:0.76rem;margin:6px 0 14px;}
+.ussd-submit{background:#F59E0B;color:#fff;border:none;border-radius:8px;padding:13px 24px;font-weight:700;font-size:0.92rem;cursor:pointer;}
+.ussd-note{color:#64748b;font-size:0.8rem;line-height:1.6;margin:14px 0 0;}
+</style>
+<script>
+(function(){
+  var copy=document.getElementById('ussd-copy'), code=document.getElementById('ussd-code');
+  if(copy&&code){ copy.addEventListener('click',function(){
+    var text=code.textContent.trim(), done=function(){var o=copy.textContent;copy.textContent=copy.dataset.copied;setTimeout(function(){copy.textContent=o},1600)};
+    if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,function(){fallback()})}else{fallback()}
+    function fallback(){var r=document.createRange();r.selectNodeContents(code);var s=window.getSelection();s.removeAllRanges();s.addRange(r);try{document.execCommand('copy');done()}catch(e){}}
+  });}
+  var form=document.getElementById('ussd-form');
+  if(form){
+    form.querySelectorAll('input[name=plan]').forEach(function(r){r.addEventListener('change',function(){
+      var n=Number(r.dataset.amount).toLocaleString('en-US');
+      var a=document.getElementById('ussd-amount-val'), b=document.getElementById('ussd-amount-inline');
+      if(a)a.textContent=n+' RWF'; if(b)b.textContent=n;
+    })});
+    form.addEventListener('submit',function(){var s=document.getElementById('ussd-submit');setTimeout(function(){s.disabled=true},0)});
+  }
+})();
+</script>
+{% endmacro %}

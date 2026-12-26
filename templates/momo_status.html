@@ -1,23 +1,28 @@
 {% extends "base.html" %}
 {% block title %}{{ t.momo_status_title }} — TechConnect{% endblock %}
 {% block content %}
+{% set waiting = p.status in ('pending', 'awaiting_review') %}
+{% set bad = p.status in ('failed', 'expired', 'rejected') %}
 <div class="card" style="max-width:560px;margin:0 auto;text-align:center;">
-  {% if p.sandbox %}<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:0.8rem;font-weight:600;margin-bottom:18px;">{{ icon('alert-triangle', 'ic-t') }}{{ t.momo_sandbox_note }}</div>{% endif %}
+  {% if p.sandbox and not p.manual %}<div style="background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;font-size:0.8rem;font-weight:600;margin-bottom:18px;">{{ icon('alert-triangle', 'ic-t') }}{{ t.momo_sandbox_note }}</div>{% endif %}
   <div id="momo-box" data-poll="{{ poll_url }}" data-status="{{ p.status }}" data-left="{{ p.seconds_left }}" data-waiting="{{ t.momo_waiting }}">
-    <div id="ico-pending" style="color:#2563eb;{{ '' if p.status == 'pending' else 'display:none;' }}"><span class="momo-spin">{{ icon('smartphone', 'ic-xl') }}</span></div>
+    <div id="ico-pending" style="color:#2563eb;{{ '' if waiting else 'display:none;' }}"><span class="momo-spin">{{ icon('smartphone', 'ic-xl') }}</span></div>
     <div id="ico-ok" style="color:#059669;{{ '' if p.status == 'successful' else 'display:none;' }}">{{ icon('check-circle', 'ic-xl') }}</div>
-    <div id="ico-bad" style="color:#dc2626;{{ '' if p.status in ('failed', 'expired') else 'display:none;' }}">{{ icon('x-circle', 'ic-xl') }}</div>
+    <div id="ico-bad" style="color:#dc2626;{{ '' if bad else 'display:none;' }}">{{ icon('x-circle', 'ic-xl') }}</div>
     <h1 id="momo-title" style="margin:12px 0 8px;font-size:1.35rem;">{{ p.title }}</h1>
     <p id="momo-msg" style="color:#475569;line-height:1.7;margin:0 0 14px;">{{ p.message }}</p>
     <div id="pending-extras" style="{{ '' if p.status == 'pending' else 'display:none;' }}">
       <p id="momo-wait" style="color:#2563eb;font-weight:600;font-size:0.9rem;margin:0 0 10px;">{{ t.momo_waiting.format(s=p.seconds_left) }}</p>
       <p style="color:#64748b;font-size:0.82rem;line-height:1.6;margin:0 0 16px;">{{ t.momo_pending_help }}</p>
+    </div>
+    <div id="check-extras" style="{{ '' if waiting else 'display:none;' }}">
       <a id="check-now" href="{{ request.path }}" style="display:inline-block;background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;border-radius:8px;padding:10px 20px;font-weight:600;font-size:0.88rem;text-decoration:none;">{{ icon('rotate-cw', 'ic-t') }}{{ t.momo_check_btn }}</a>
     </div>
     <div id="act-ok" style="{{ '' if p.status == 'successful' else 'display:none;' }}margin-top:8px;">
       <a id="next-link" href="{{ p.next_url or '#' }}" style="display:inline-block;background:#2563EB;color:#fff;border-radius:8px;padding:12px 26px;font-weight:700;text-decoration:none;">{{ p.next_label }}</a>
     </div>
-    <div id="act-bad" style="{{ '' if p.status in ('failed', 'expired') else 'display:none;' }}margin-top:8px;">
+    <div id="act-bad" style="{{ '' if bad else 'display:none;' }}margin-top:8px;display:{{ 'flex' if bad else 'none' }};gap:10px;justify-content:center;flex-wrap:wrap;">
+      <a id="alt-link" href="{{ p.alt_url or '#' }}" style="{{ '' if p.alt_url else 'display:none;' }}background:#F59E0B;color:#fff;border-radius:8px;padding:12px 22px;font-weight:700;text-decoration:none;">{{ p.alt_label }}</a>
       <a id="retry-link" href="{{ p.retry_url }}" style="display:inline-block;background:#2563EB;color:#fff;border-radius:8px;padding:12px 26px;font-weight:700;text-decoration:none;">{{ icon('rotate-cw', 'ic-t') }}{{ t.momo_retry_btn }}</a>
     </div>
   </div>
@@ -26,21 +31,25 @@
 <script>
 (function(){
   var box=document.getElementById('momo-box'); if(!box) return;
-  var url=box.dataset.poll, waiting=box.dataset.waiting, left=parseInt(box.dataset.left,10)||0, status=box.dataset.status, stopped=(status!=='pending');
+  var url=box.dataset.poll, waiting=box.dataset.waiting, left=parseInt(box.dataset.left,10)||0, status=box.dataset.status;
+  var open=function(s){return s==='pending'||s==='awaiting_review'}, stopped=!open(status);
   var $=function(id){return document.getElementById(id)};
-  function show(id,on){var e=$(id); if(e) e.style.display=on?'':'none'}
+  function show(id,on,disp){var e=$(id); if(e) e.style.display=on?(disp||''):'none'}
   function apply(d){
+    var bad=d.status==='failed'||d.status==='expired'||d.status==='rejected';
     $('momo-title').textContent=d.title; $('momo-msg').textContent=d.message; status=d.status;
-    show('ico-pending',d.status==='pending'); show('ico-ok',d.status==='successful'); show('ico-bad',d.status==='failed'||d.status==='expired');
-    show('pending-extras',d.status==='pending'); show('act-ok',d.status==='successful'); show('act-bad',d.status==='failed'||d.status==='expired');
+    show('ico-pending',open(d.status)); show('ico-ok',d.status==='successful'); show('ico-bad',bad);
+    show('pending-extras',d.status==='pending'); show('check-extras',open(d.status));
+    show('act-ok',d.status==='successful'); show('act-bad',bad,'flex');
     if(d.next_url){var n=$('next-link'); n.href=d.next_url; n.textContent=d.next_label}
     if(d.retry_url){$('retry-link').href=d.retry_url}
-    left=d.seconds_left||0; if(d.status!=='pending') stopped=true;
+    var alt=$('alt-link'); if(alt){ if(d.alt_url){alt.href=d.alt_url; alt.textContent=d.alt_label; alt.style.display=''} else {alt.style.display='none'} }
+    left=d.seconds_left||0; if(!open(d.status)) stopped=true;
   }
   function tick(){ if(status==='pending'&&left>0){left--; $('momo-wait').textContent=waiting.replace('{s}',left)} }
   function poll(){
     if(stopped) return;
-    fetch(url,{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){ if(d) apply(d) }).catch(function(){}).then(function(){ if(!stopped) setTimeout(poll,3000) });
+    fetch(url,{cache:'no-store',credentials:'same-origin'}).then(function(r){return r.ok?r.json():null}).then(function(d){ if(d) apply(d) }).catch(function(){}).then(function(){ if(!stopped) setTimeout(poll,status==='pending'?3000:8000) });
   }
   if(!stopped){ setInterval(tick,1000); setTimeout(poll,2500); }
 })();

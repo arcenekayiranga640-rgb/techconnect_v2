@@ -94,7 +94,7 @@ urls = ["/admin/", "/admin/revenue", "/admin/unlocks", "/admin/clients", "/admin
         "/admin/payments", "/admin/subscriptions", "/admin/retention-alerts", "/admin/trials", "/admin/settings", "/admin/export"]
 bad = [(u, A.get(u).status_code) for u in urls if A.get(u).status_code != 200]
 chk(f"all {len(urls)} admin pages render with data (incl. Trials and MoMo Payments with MoMo switched off)", not bad, bad)
-chk("MoMo Payments page explains MoMo is not configured; Settings lists what is missing", "MoMo is not configured" in A.get("/admin/payments").data.decode() and "MOMO_PRIMARY_KEY is not set" in A.get("/admin/settings").data.decode())
+chk("MoMo Payments page explains MoMo is not configured; Settings lists what is missing", "The MTN API is not configured" in A.get("/admin/payments").data.decode() and "MOMO_PRIMARY_KEY is not set" in A.get("/admin/settings").data.decode())
 chk("no emoji in any admin page", not [u for u in urls if [e for e in emoji.emoji_list(A.get(u).data.decode()) if e["emoji"] != "©"]])
 
 # ═════ 3. technician subscription overrides, verification, suspension, expiry ═════
@@ -112,13 +112,22 @@ chk("an expired technician stays listed while 'hide expired' is off", "Dan Expir
 apost(A, "/admin/settings", retention_enabled="1", enforce_expiry="1", site_url="https://x.org")
 chk("...and is hidden when it is switched on", "Dan Expired" not in P.get("/technicians").data.decode()); apost(A, "/admin/settings", retention_enabled="1", site_url="https://x.org")
 
-# ═════ 4. manual TNX payments (one-time codes) ═════
+# ═════ 4. USSD + TxId payments: verified by an administrator, never unlocked by a button click ═════
 add("Ann Unlock", "ann@t.com", "0788000041", "1-month", 20, "Verified")
-C1 = client(); r = C1.post("/pay", data={"phone": "+250 788 123 456", "code": "mp260101-abcd"})
-chk("a valid manual code unlocks contacts for that browser", r.status_code == 302 and "0788000041" in C1.get("/technicians").data.decode() and one("SELECT client_phone FROM unlock_ledger WHERE tnx_code='MP260101ABCD'") == "0788123456")
-C2 = client(); r = C2.post("/pay", data={"phone": "0788999999", "code": "MP 260101 ABCD"}, follow_redirects=True)
-chk("the SAME code (re-formatted, other phone) is refused and logged", "already been used" in r.data.decode() and one("SELECT COUNT(*) FROM tnx_reuse_attempts") == 1 and "0788000041" not in C2.get("/technicians").data.decode())
-uid = one("SELECT id FROM unlock_ledger WHERE tnx_code='MP260101ABCD'"); apost(A, f"/admin/unlocks/{uid}/void", action="void", reason="not in statement")
+def submit_txid(cl, txid, phone="0788123456"):
+    cl.get("/pay")
+    with cl.session_transaction() as s: tk_ = s["mcsrf"]
+    return cl.post("/pay", data={"purpose": "technician_access", "phone": phone, "txid": txid, "tech": "", "csrf_token": tk_}, follow_redirects=True)
+C1 = client(); submit_txid(C1, "mp260101-abcd"); ref = one("SELECT reference_id FROM momo_payments WHERE txid='MP260101ABCD'")
+chk("a submitted TxId unlocks NOTHING by itself: it becomes a payment waiting for an administrator", one("SELECT status FROM momo_payments WHERE txid='MP260101ABCD'") == "awaiting_review" and "0788000041" not in C1.get("/technicians").data.decode() and one("SELECT COUNT(*) FROM unlock_ledger WHERE tnx_code='MP260101ABCD'") == 0)
+C2 = client(); r = submit_txid(C2, "MP 260101 ABCD", "0788999999")
+chk("the SAME TxId (re-formatted, other phone) is refused", "has already been used" in htmllib.unescape(r.data.decode()) and one("SELECT COUNT(*) FROM momo_payments WHERE txid='MP260101ABCD'") == 1)
+apost(A, f"/admin/payments/{ref}/approve", received_amount="200", note="seen in statement")
+C1.get(f"/momo/status/{ref}")
+chk("after the administrator approves, that browser gets 24-hour access and the ledger records the TxId", "0788000041" in C1.get("/technicians").data.decode() and one("SELECT client_phone FROM unlock_ledger WHERE tnx_code='MP260101ABCD'") == "0788123456")
+r = submit_txid(client(), "mp260101abcd", "0788999998")
+chk("an approved TxId can never be submitted again", "has already been used" in htmllib.unescape(r.data.decode()))
+uid = one("SELECT unlock_id FROM momo_payments WHERE reference_id=?", ref); apost(A, f"/admin/unlocks/{uid}/void", action="void", reason="not in statement")
 chk("void cuts access immediately; restore brings it back", "0788000041" not in C1.get("/technicians").data.decode() and (apost(A, f"/admin/unlocks/{uid}/void", action="restore") and "0788000041" in C1.get("/technicians").data.decode()))
 
 # ═════ 5. reminders on the 30-day schedule ═════

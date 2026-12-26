@@ -588,6 +588,36 @@ TRANSLATIONS = {
         "momo_col_amount":"Amount",
         "momo_col_status":"Status",
         "momo_sandbox_note":"TEST MODE: no real money is charged. MTN's sandbox test numbers can be used.",
+        # — USSD merchant code + TxId (administrator verified) —
+        "ussd_title":"Pay with the MTN USSD code",
+        "ussd_prompt_title":"Get a PIN prompt on your phone",
+        "ussd_intro":"No prompt on your phone? Pay the merchant code below, then send us the Transaction ID (TxId) from the MTN confirmation SMS. An administrator verifies it before your access or plan is activated.",
+        "ussd_amount_label":"Amount to pay",
+        "ussd_step1":"1. Dial this code on your MTN phone:",
+        "ussd_dial":"Dial now",
+        "ussd_copy":"Copy code",
+        "ussd_copied":"Copied",
+        "ussd_step2":"2. Enter the exact amount ({amount} RWF) and confirm with your PIN.",
+        "ussd_step3":"3. Type the TxId from the MTN confirmation SMS and the number you paid from:",
+        "ussd_txid_label":"Transaction ID (TxId)",
+        "ussd_txid_hint":"6 to 32 letters or digits, from the confirmation SMS",
+        "ussd_payer_label":"MTN number you paid from",
+        "ussd_submit":"Submit TxId for verification",
+        "ussd_verify_note":"Nothing is unlocked until an administrator confirms the payment in our MoMo statement. This is usually done within a few hours.",
+        "momo_review_title":"We are verifying your payment",
+        "momo_review_text":"We received TxId {txid} for {amount} RWF. An administrator checks it against our MoMo statement. This page updates by itself, and you can close it and come back later.",
+        "momo_review_banner":"Your payment is being verified by an administrator.",
+        "momo_rejected_title":"We could not verify this payment",
+        "momo_rejected_text":"{note} Please check the TxId and the amount, then submit it again. If you need help, write to {support}.",
+        "momo_use_ussd":"Pay with the USSD code instead",
+        "momo_r_gateway":"The automatic MTN prompt is temporarily unavailable, and you have not been charged. Please pay with the USSD code instead and submit your TxId.",
+        "momo_err_txid":"Please enter the Transaction ID (TxId) from your MTN confirmation SMS (6 to 32 letters and digits).",
+        "momo_err_txid_used":"This TxId has already been used. Each payment can be used only once. If you just paid, please check the TxId in your confirmation SMS.",
+        "momo_err_pending_api":"A PIN prompt for this payment is still open on your phone. Approve it, or wait for it to expire, before submitting a TxId.",
+        "momo_err_manual_off":"Submitting a TxId is not available right now.",
+        "momo_err_gateway":"The automatic MTN prompt is temporarily unavailable. Please pay with the USSD code below and submit your TxId.",
+        "momo_st_awaiting_review":"Verifying",
+        "momo_st_rejected":"Not verified",
         "already_active":"You already have active access. Contacts are visible.","expired":"expired — refresh page",
     },
     "fr": {
@@ -786,6 +816,36 @@ TRANSLATIONS = {
         "momo_col_amount":"Montant",
         "momo_col_status":"Statut",
         "momo_sandbox_note":"MODE TEST : aucun argent réel n'est débité. Les numéros de test du sandbox MTN peuvent être utilisés.",
+        # — code USSD marchand + TxId (vérifié par un administrateur) —
+        "ussd_title":"Payer avec le code USSD MTN",
+        "ussd_prompt_title":"Recevoir une demande de PIN sur votre téléphone",
+        "ussd_intro":"Aucune demande sur votre téléphone ? Payez le code marchand ci-dessous, puis envoyez-nous l'identifiant de transaction (TxId) du SMS de confirmation MTN. Un administrateur le vérifie avant d'activer votre accès ou votre forfait.",
+        "ussd_amount_label":"Montant à payer",
+        "ussd_step1":"1. Composez ce code sur votre téléphone MTN :",
+        "ussd_dial":"Composer maintenant",
+        "ussd_copy":"Copier le code",
+        "ussd_copied":"Copié",
+        "ussd_step2":"2. Saisissez le montant exact ({amount} RWF) et confirmez avec votre PIN.",
+        "ussd_step3":"3. Saisissez le TxId du SMS de confirmation MTN et le numéro depuis lequel vous avez payé :",
+        "ussd_txid_label":"Identifiant de transaction (TxId)",
+        "ussd_txid_hint":"6 à 32 lettres ou chiffres, indiqués dans le SMS de confirmation",
+        "ussd_payer_label":"Numéro MTN utilisé pour payer",
+        "ussd_submit":"Envoyer le TxId pour vérification",
+        "ussd_verify_note":"Rien n'est débloqué tant qu'un administrateur n'a pas confirmé le paiement dans notre relevé MoMo. C'est généralement fait en quelques heures.",
+        "momo_review_title":"Nous vérifions votre paiement",
+        "momo_review_text":"Nous avons reçu le TxId {txid} pour {amount} RWF. Un administrateur le compare à notre relevé MoMo. Cette page se met à jour toute seule, vous pouvez la fermer et revenir plus tard.",
+        "momo_review_banner":"Votre paiement est en cours de vérification par un administrateur.",
+        "momo_rejected_title":"Nous n'avons pas pu vérifier ce paiement",
+        "momo_rejected_text":"{note} Veuillez vérifier le TxId et le montant, puis le renvoyer. Pour toute aide, écrivez à {support}.",
+        "momo_use_ussd":"Payer plutôt avec le code USSD",
+        "momo_r_gateway":"La demande automatique MTN est temporairement indisponible et vous n'avez pas été débité. Veuillez plutôt payer avec le code USSD et envoyer votre TxId.",
+        "momo_err_txid":"Veuillez saisir l'identifiant de transaction (TxId) de votre SMS de confirmation MTN (6 à 32 lettres et chiffres).",
+        "momo_err_txid_used":"Ce TxId a déjà été utilisé. Chaque paiement ne peut servir qu'une seule fois. Si vous venez de payer, vérifiez le TxId dans votre SMS de confirmation.",
+        "momo_err_pending_api":"Une demande de PIN pour ce paiement est encore ouverte sur votre téléphone. Approuvez-la, ou attendez son expiration, avant d'envoyer un TxId.",
+        "momo_err_manual_off":"L'envoi d'un TxId n'est pas disponible pour le moment.",
+        "momo_err_gateway":"La demande automatique MTN est temporairement indisponible. Veuillez payer avec le code USSD ci-dessous et envoyer votre TxId.",
+        "momo_st_awaiting_review":"Vérification",
+        "momo_st_rejected":"Non vérifié",
         "already_active":"Vous avez déjà un accès actif. Les contacts sont visibles.","expired":"expiré — actualisez la page",
     }
 }
@@ -836,8 +896,13 @@ def inject_lang():
 def select_plan():
     technician = current_technician()
     plan = admin_portal.technician_plan_state(technician) if technician else None
-    return render_template("select_plan.html", technician=technician, plan=plan, trial_days=TRIAL_DAYS,
-                           payment_number=PAYMENT_NUMBER, selected_plan=request.args.get("plan", ""),
+    _c = get_db_connection()
+    try:
+        api_ready = momo.api_available(_c)
+    finally:
+        _c.close()
+    return render_template("select_plan.html", technician=technician, plan=plan, trial_days=TRIAL_DAYS, api_ready=api_ready,
+                           payment_number=PAYMENT_NUMBER, selected_plan=request.args.get("plan", ""), **_ussd_context(),
                            expires_date=admin_portal.fmt_date(plan["expires"]) if plan and plan["expires"] else "")
 
 
@@ -1909,76 +1974,35 @@ def access_expires_in():
     return max(0, int(expiry - _time.time()))
 
 
+def _ussd_context():
+    return {"merchant_ussd": momo.merchant_ussd(), "ussd_tel": momo.ussd_tel_uri(), "manual_enabled": momo.manual_enabled()}
+
+
 @app.route("/pay", methods=["GET", "POST"])
 def pay():
-    """Payment instruction page and code submission."""
-    import time
-
-    # Already has access — redirect straight to technicians
+    """Client access page.  A PIN prompt when MTN's API is reachable, plus the USSD merchant code + TxId path.
+    A submitted TxId NEVER unlocks anything by itself: it becomes a payment intent that an administrator verifies."""
+    if request.method == "POST":
+        return momo_manual()
     if client_has_access():
         flash("You already have active access. Contacts are visible.", "success")
         return redirect(url_for("list_technicians"))
-
-    tech_id = request.values.get("tech", type=int)          # which technician's card the client clicked "unlock" on
-
-    def _pay_page(status=200):
-        return render_template("pay.html", payment_number=PAYMENT_NUMBER, price=ACCESS_PRICE_RWF,
-                               hours=ACCESS_DURATION_HOURS, form_data=request.form, tech_id=tech_id), status
-
-    if request.method == "POST":
-        phone_n = admin_portal.normalize_phone(request.form.get("phone", ""))
-        tnx_n = admin_portal.normalize_tnx(request.form.get("code", ""))
-
-        errors = []
-        if not phone_n:
-            errors.append("Please enter the Rwandan mobile number you paid from (for example 0788123456).")
-        if not 6 <= len(tnx_n) <= 32:
-            errors.append("Please enter the transaction code from your payment SMS (6 to 32 letters and numbers).")
-        if errors:
-            for e in errors:
-                flash(e, "error")
-            return _pay_page()
-
-        # Every code can be used exactly once, ever.  The UNIQUE index in the ledger makes this
-        # race-proof: two simultaneous requests with the same code can't both succeed.
-        conn = get_db_connection()
-        try:
-            result = admin_portal.claim_unlock(conn, phone_n, tnx_n, technician_id=tech_id, ip=request.remote_addr)
-        except sqlite3.OperationalError:
-            flash("We are a little busy right now. Please try again in a moment.", "error")
-            return _pay_page()
-        finally:
-            conn.close()
-
-        if not result["ok"]:
-            if result["reason"] == "reused":
-                flash("This transaction code has already been used. Each payment code unlocks access once, "
-                      "so please pay again to get a new code.", "error")
-            else:
-                flash("We could not read those details. Please check them and try again.", "error")
-            return _pay_page()
-
-        # Grant access in this browser for exactly the period recorded in the ledger
-        session["client_access_expiry"] = calendar.timegm(result["expires_at"].utctimetuple())
-        session["client_phone"] = result["phone"]
-        session["client_code"] = result["tnx"]
-        session["client_unlock_id"] = result["id"]
-        t = get_t()
-        flash(t["access_granted"].format(hours=ACCESS_DURATION_HOURS), "success")
-        return redirect(url_for("list_technicians"))
-
-    return render_template("pay.html",
-        payment_number=PAYMENT_NUMBER,
-        price=ACCESS_PRICE_RWF,
-        hours=ACCESS_DURATION_HOURS,
-        form_data={}, tech_id=tech_id)
+    tech_id = request.args.get("tech", type=int)             # which technician's card the client clicked "unlock" on
+    conn = get_db_connection()
+    try:
+        api_ready = momo.api_available(conn)
+    finally:
+        conn.close()
+    return render_template("pay.html", price=ACCESS_PRICE_RWF, hours=ACCESS_DURATION_HOURS, tech_id=tech_id, api_ready=api_ready,
+                           payment_number=PAYMENT_NUMBER, **_ussd_context())
 
 
 # ---------- MTN MoMo automated payments ----------
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _MOMO_ERRORS = {"disabled": "momo_err_unavailable", "invalid_purpose": "momo_err_unavailable", "invalid_plan": "momo_err_plan",
                 "invalid_phone": "momo_err_phone", "not_mtn": "momo_err_not_mtn", "rate_limited": "momo_err_rate",
-                "pending_phone": "momo_err_pending_phone"}
+                "pending_phone": "momo_err_pending_phone", "invalid_txid": "momo_err_txid", "txid_used": "momo_err_txid_used",
+                "pending_api": "momo_err_pending_api", "manual_disabled": "momo_err_manual_off", "gateway_blocked": "momo_err_gateway"}
 
 
 def momo_csrf_token():
@@ -2021,11 +2045,14 @@ def momo_view(conn, row):
     """Everything the status page / JSON needs, already translated."""
     t = get_t()
     status = row["status"]
+    manual = row["provider"] == "manual_ussd_txid"
     view = {"reference": row["reference_id"], "status": status, "purpose": row["purpose"], "amount": row["amount_rwf"],
-            "phone": _mask_phone(row["msisdn"]), "final": status != "pending", "sandbox": row["env"] != "production",
-            "seconds_left": 0, "title": "", "message": "", "next_url": "", "next_label": "", "retry_url": ""}
+            "phone": _mask_phone(row["msisdn"]), "final": status not in ("pending", "awaiting_review"), "sandbox": (row["env"] != "production"),
+            "manual": manual, "seconds_left": 0, "title": "", "message": "", "next_url": "", "next_label": "", "retry_url": "",
+            "alt_url": "", "alt_label": ""}
     sub = row["purpose"] == "subscription"
-    view["retry_url"] = (url_for("select_plan") + "#how-to-pay") if sub else url_for("pay", tech=row["technician_id"] or "")
+    pay_url = url_for("select_plan") if sub else url_for("pay", tech=row["technician_id"] or "")
+    view["retry_url"] = pay_url + ("#pay-ussd" if manual else ("#how-to-pay" if sub else ""))
     if status == "pending":
         exp = admin_portal.from_db(row["expires_at"])
         view["seconds_left"] = max(0, int((exp - admin_portal.utcnow()).total_seconds())) if exp else 0
@@ -2041,12 +2068,22 @@ def momo_view(conn, row):
         else:
             view["message"] = t["momo_success_access"].format(hours=ACCESS_DURATION_HOURS)
             view["next_url"], view["next_label"] = url_for("list_technicians"), t["momo_continue_technicians"]
+    elif status == "awaiting_review":
+        view["title"] = t["momo_review_title"]
+        view["message"] = t["momo_review_text"].format(txid="..." + (row["txid"] or "")[-4:], amount=f"{row['amount_rwf']:,}")
+    elif status == "rejected":
+        view["title"] = t["momo_rejected_title"]
+        note = (row["review_note"] or "").strip()
+        view["message"] = t["momo_rejected_text"].format(note=(note + "." if note and not note.endswith(".") else note), support=SUPPORT_EMAIL).strip()
     elif status == "expired":
         view["title"] = t["momo_expired_title"]
         view["message"] = t["momo_expired_text"].format(support=SUPPORT_EMAIL)
     else:
         view["title"] = t["momo_failed_title"]
-        view["message"] = t["momo_r_" + momo.reason_key(row["reason"])]
+        key = momo.reason_key(row["reason"])
+        view["message"] = t["momo_r_" + key]
+        if key == "gateway" and not manual:                 # MTN's gateway refused: offer the USSD path straight away
+            view["alt_url"], view["alt_label"] = pay_url + "#pay-ussd", t["momo_use_ussd"]
     return view
 
 
@@ -2110,6 +2147,74 @@ def momo_pay():
     return redirect(url_for("momo_status", ref=res["reference_id"]))
 
 
+def _notify_admin_manual(ref):
+    """E-mail the support inbox that a TxId is waiting.  Best effort: the admin console is the source of truth."""
+    if mail_problem():
+        return
+    conn = get_db_connection()
+    try:
+        row = momo.get_payment(conn, ref)
+        if not row:
+            return
+        what = f"{admin_portal.PLANS[row['plan_code']]['label']} plan" if row["purpose"] == "subscription" else "24-hour contact access"
+        link = request.host_url.rstrip("/") + "/admin/payments?status=awaiting_review"
+        subject = f"Payment to verify: {row['amount_rwf']:,} RWF ({what})"
+        body = (f"A customer submitted a payment for verification.\n\nFor: {what}\nAmount expected: {row['amount_rwf']:,} RWF\n"
+                f"TxId: {row['txid']}\nPaid from: 0{row['msisdn'][3:]}\n\nCheck the TxId in your MoMo statement, then approve or reject it:\n{link}\n")
+        html = "<p>" + "</p><p>".join(str(_escape(x)) for x in body.strip().split("\n\n")).replace("\n", "<br>") + "</p>"
+        send_email_async(SUPPORT_EMAIL, subject, html, body)
+    finally:
+        conn.close()
+
+
+@app.route("/momo/manual", methods=["POST"])
+def momo_manual():
+    """Record a TxId for verification (USSD merchant-code payment).  Unlocks nothing until an administrator approves it."""
+    t = get_t()
+    f = request.form
+    purpose = f.get("purpose") or "technician_access"
+    tech_arg = f.get("tech", type=int)
+    back = (url_for("select_plan", plan=f.get("plan", "")) + "#pay-ussd") if purpose == "subscription" else url_for("pay", tech=tech_arg or "") + "#pay-ussd"
+    if purpose not in momo.PURPOSES:
+        abort(400)
+    if not _momo_csrf_ok():
+        flash(t["momo_err_csrf"], "error")
+        return redirect(back)
+    user_id = plan_code = technician_id = None
+    if purpose == "subscription":
+        tech = current_technician()
+        if not tech:
+            flash(t["momo_err_login"], "error")
+            return redirect(url_for("login"))
+        plan_code = f.get("plan", "")
+        if plan_code not in admin_portal.PLANS:
+            flash(t["momo_err_plan"], "error")
+            return redirect(back)
+        user_id, owner = tech["id"], f"tech:{tech['id']}"
+    else:
+        if client_has_access():
+            return redirect(url_for("list_technicians"))
+        technician_id, owner = tech_arg, f"client:{_momo_sid()}"
+    conn = get_db_connection()
+    try:
+        res = momo.start_manual(conn, purpose, f.get("phone", ""), f.get("txid") or f.get("code", ""), owner_key=owner, user_id=user_id,
+                                plan_code=plan_code, technician_id=technician_id, ip=request.remote_addr)
+    except sqlite3.OperationalError:
+        flash(t["momo_err_unavailable"], "error")
+        return redirect(back)
+    finally:
+        conn.close()
+    if not res["ok"]:
+        flash(t[_MOMO_ERRORS.get(res["error"], "momo_err_unavailable")], "error")
+        return redirect(back)
+    _momo_remember(res["reference_id"])
+    try:
+        _notify_admin_manual(res["reference_id"])
+    except Exception as exc:
+        momo.log.warning("could not e-mail the admin about %s: %s", res["reference_id"], exc)
+    return redirect(url_for("momo_status", ref=res["reference_id"]))
+
+
 def _momo_load(ref, refresh=True):
     if not _UUID_RE.match(ref or ""):
         abort(404)
@@ -2160,6 +2265,33 @@ def momo_callback(ref):
                 momo.refresh(conn, ref, force=True)
         except Exception as exc:
             momo.log.error("callback for %s could not be processed: %s", ref, exc)
+        finally:
+            conn.close()
+    return "", 200
+
+
+@app.route("/payments/webhook/<provider>", methods=["POST"])
+def payment_webhook(provider):
+    """Signed webhook for a payment aggregator.  Closed (404) until AGGREGATOR_* is configured and enabled.  Even a correctly
+    signed body is only a hint: the payment is re-checked with the provider before anything is granted."""
+    prov = momo.PROVIDERS.get(provider)
+    if provider != "webhook_aggregator" or prov is None or not prov.is_ready():
+        abort(404)
+    if not prov.verify_signature(os.environ.get("AGGREGATOR_WEBHOOK_SECRET", ""), request.get_data(),
+                                 request.headers.get("X-Signature", "")):
+        abort(401)
+    try:                                      # parse the same bytes that were just signature-checked, whatever Content-Type says
+        payload = json.loads(request.get_data() or b"{}")
+    except ValueError:
+        payload = {}
+    ref = str(payload.get("reference_id", "")) if isinstance(payload, dict) else ""
+    if _UUID_RE.match(ref):
+        conn = get_db_connection()
+        try:
+            if momo.get_payment(conn, ref):
+                momo.refresh(conn, ref, force=True)
+        except NotImplementedError:
+            return "", 501
         finally:
             conn.close()
     return "", 200
