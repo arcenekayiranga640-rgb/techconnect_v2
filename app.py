@@ -1339,7 +1339,11 @@ def init_db():
 
 
 def allowed_file(filename, allowed_set):
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in allowed_set
+    if not filename or "." not in filename:
+        return False
+    ext = filename.rsplit(".", 1)[1].lower()
+    normalized = {e.lstrip(".").lower() for e in allowed_set}
+    return ext in normalized
 
 
 def save_upload(file_obj, upload_dir, allowed_set):
